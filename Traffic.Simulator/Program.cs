@@ -102,7 +102,7 @@ namespace Traffic.Simulator
                 catch (HttpRequestException)
                 {
                     Console.ForegroundColor = ConsoleColor.Yellow;
-                    Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] ⚠️ Node {cameraId} -> Ingestion Proxy offline. Retrying...");
+                    Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] (WARNING) Node {cameraId} -> Ingestion Proxy offline. Retrying...");
                     Console.ResetColor();
                 }
                 catch (OperationCanceledException)
@@ -112,7 +112,7 @@ namespace Traffic.Simulator
                 }
                 catch (Exception ex)
                 {
-                    Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] ❌ Unexpected Error on {cameraId}: {ex.Message}");
+                    Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] (WARNING) Unexpected Error on {cameraId}: {ex.Message}");
                 }
             }
         }
