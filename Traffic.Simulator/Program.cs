@@ -16,6 +16,8 @@ namespace Traffic.Simulator
 
         private static async Task Main(string[] args)
         {
+            Console.OutputEncoding = System.Text.Encoding.UTF8;
+
             Console.ForegroundColor = ConsoleColor.Cyan;
             Console.WriteLine("=====================================================");
             Console.WriteLine("     TRAFFIC METRICS RADAR SIMULATOR INITIATED       ");

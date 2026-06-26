@@ -1,5 +1,5 @@
-﻿using System;
-using System.Threading.Tasks;
+﻿using System.Threading.Tasks;
+using Traffic.AnalyticsEngine.Services; // Add this to see the engine
 using Traffic.Core.Interfaces;
 using Traffic.Core.Models;
 
@@ -7,9 +7,19 @@ namespace Traffic.Ingestion.Proxy.Services
 {
     public class LocalTelemetryPublisher : ITelemetryPublisher
     {
+        private readonly VehicleAnalyticsProcessor _analyticsProcessor;
+
+        // Constructor injection: ASP.NET Core will automatically pass the engine here
+        public LocalTelemetryPublisher(VehicleAnalyticsProcessor analyticsProcessor)
+        {
+            _analyticsProcessor = analyticsProcessor;
+        }
+
         public Task PublishAsync(VehicleDetection detection)
         {
-            Console.WriteLine($"[QUEUE MOCK] Ingested Event {detection.EventId} from {detection.CameraId} | Type: {detection.VehicleType}");
+            // Pass the data straight to the engine brain!
+            _analyticsProcessor.ProcessDetection(detection);
+
             return Task.CompletedTask;
         }
     }

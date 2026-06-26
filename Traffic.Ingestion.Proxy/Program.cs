@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using System;
+using Traffic.AnalyticsEngine.Services;
 using Traffic.Core.Interfaces;
 using Traffic.Core.Models;
 using Traffic.Ingestion.Proxy.Services;
@@ -10,6 +11,7 @@ using Traffic.Ingestion.Proxy.Services;
 var builder = WebApplication.CreateBuilder(args);
 
 // Force the app to listen on Port 5000 exactly as our simulator expects and register service
+builder.Services.AddSingleton<VehicleAnalyticsProcessor>();
 builder.Services.AddSingleton<ITelemetryPublisher, LocalTelemetryPublisher>();
 
 builder.WebHost.UseUrls("http://localhost:5000");
