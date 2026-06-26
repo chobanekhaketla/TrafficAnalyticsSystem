@@ -1,11 +1,13 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
-VisualStudioVersion = 17.14.36310.24 d17.14
+VisualStudioVersion = 17.14.36310.24
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Traffic.Core", "Traffic.Core\Traffic.Core.csproj", "{D52DDAD4-CA2E-48E6-BCD9-F8FFFBC8762D}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Traffic.Simulator", "Traffic.Simulator\Traffic.Simulator.csproj", "{3EE3E23D-7839-42B5-ADBB-CBBF6769B2EE}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Traffic.Ingestion.Proxy", "Traffic.Ingestion.Proxy\Traffic.Ingestion.Proxy.csproj", "{057C523F-C686-4D1A-B183-849684AC04B8}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -21,6 +23,10 @@ Global
 		{3EE3E23D-7839-42B5-ADBB-CBBF6769B2EE}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{3EE3E23D-7839-42B5-ADBB-CBBF6769B2EE}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{3EE3E23D-7839-42B5-ADBB-CBBF6769B2EE}.Release|Any CPU.Build.0 = Release|Any CPU
+		{057C523F-C686-4D1A-B183-849684AC04B8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{057C523F-C686-4D1A-B183-849684AC04B8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{057C523F-C686-4D1A-B183-849684AC04B8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{057C523F-C686-4D1A-B183-849684AC04B8}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
