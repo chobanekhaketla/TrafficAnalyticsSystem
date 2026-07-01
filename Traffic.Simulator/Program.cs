@@ -11,7 +11,7 @@ namespace Traffic.Simulator
     {
         private static readonly HttpClient HttpClient = new()
         {
-            BaseAddress = new Uri("http://localhost:5000/")
+            BaseAddress = new Uri("http://localhost:5000")
         };
 
         private static async Task Main(string[] args)

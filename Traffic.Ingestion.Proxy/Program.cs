@@ -12,7 +12,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Force the app to listen on Port 5000 exactly as our simulator expects and register service
 builder.Services.AddSingleton<VehicleAnalyticsProcessor>();
-builder.Services.AddSingleton<ITelemetryPublisher, LocalTelemetryPublisher>();
+builder.Services.AddSingleton<ITelemetryPublisher, RabbitMqTelemetryPublisher>();
 
 builder.WebHost.UseUrls("http://localhost:5000");
 
