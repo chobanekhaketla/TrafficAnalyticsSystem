@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Builder;
+﻿using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -27,10 +27,11 @@ Console.ResetColor();
 // CHANGE 3: Inject 'ITelemetryPublisher publisher' into the parameter list and call it
 app.MapPost("/api/telemetry", async (VehicleDetection detection, ITelemetryPublisher publisher) =>
 {
-    // The endpoint doesn't care HOW it's published, it just hands it off
-    await publisher.PublishAsync(detection);
+    // 👇 ADD THIS LINE HERE TO MAKE LOGS FLY
+    Console.WriteLine($"[PROXY RECEIVE] 🚗 Incoming {detection.VehicleType} from {detection.CameraId}!");
 
-    return Results.Ok();
+    await publisher.PublishAsync(detection);
+    return Results.Accepted();
 });
 
 app.Run();
