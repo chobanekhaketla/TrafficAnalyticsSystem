@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic; // 🛠️ Required for Dictionary arguments
 using System.Text;
 using System.Threading.Tasks;
@@ -17,7 +17,7 @@ namespace Traffic.Ingestion.Proxy.Services
 
         public RabbitMqTelemetryPublisher()
         {
-            _factory = new ConnectionFactory() { HostName = "localhost" };
+            _factory = new ConnectionFactory() { HostName = Environment.GetEnvironmentVariable("RABBITMQ_HOST") ?? "rabbitmq" };
         }
 
         private async Task EnsureConnectedAsync()

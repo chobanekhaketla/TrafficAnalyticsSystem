@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text;
@@ -12,7 +12,7 @@ namespace Traffic.Simulator
     {
         private static readonly HttpClient HttpClient = new()
         {
-            BaseAddress = new Uri("http://localhost:5000")
+            BaseAddress = new Uri(Environment.GetEnvironmentVariable("INGESTION_PROXY_URL") ?? "http://ingestor:5000")
         };
 
         private static async Task Main(string[] args)

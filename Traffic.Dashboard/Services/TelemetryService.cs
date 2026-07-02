@@ -1,4 +1,4 @@
-﻿using Npgsql;
+using Npgsql;
 using Traffic.Core.Models;
 using Traffic.Dashboard.Models; // Ensure this matches where you put your ViewModel
 
@@ -10,7 +10,8 @@ public class TelemetryService
 
     public TelemetryService(IConfiguration config)
     {
-        _connectionString = config.GetConnectionString("TrafficDb")!;
+        _connectionString = Environment.GetEnvironmentVariable("DB_CONNECTION")
+            ?? config.GetConnectionString("TrafficDb")!;
     }
 
     // Existing method kept for the partial view table

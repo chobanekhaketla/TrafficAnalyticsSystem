@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Text;
 using System.Text.Json;
@@ -15,8 +15,8 @@ namespace Traffic.AnalyticsEngine
     {
         private const string QueueName = "telemetry.processing.queue";
         private const string DeadLetterQueueName = "telemetry.dead-letter.queue";
-        private const string DbConnectionString = "Host=localhost;Database=TrafficDb;Username=postgres;Password=REDACTED_DB_PASSWORD";
-
+        private static readonly string DbConnectionString = Environment.GetEnvironmentVariable("DB_CONNECTION") 
+            ?? "Host=db;Database=TrafficDb;Username=admin;Password=REDACTED_DB_PASSWORD;TrustServerCertificate=True";
         private static async Task Main(string[] args)
         {
             Console.OutputEncoding = Encoding.UTF8;
@@ -28,7 +28,7 @@ namespace Traffic.AnalyticsEngine
             Console.ResetColor();
 
             // 1. Establish connection and channels
-            var factory = new ConnectionFactory() { HostName = "localhost" };
+            var factory = new ConnectionFactory() { HostName = Environment.GetEnvironmentVariable("RABBITMQ_HOST") ?? "rabbitmq" };
             using var connection = await factory.CreateConnectionAsync();
 
             // It's best practice to give concurrent tasks their own channel lanes

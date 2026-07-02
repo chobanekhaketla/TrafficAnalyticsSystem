@@ -1,0 +1,97 @@
+services:
+  # 1. Database
+  db:
+    image: postgres:latest
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # 2. Message Broker
+  rabbitmq:
+    image: rabbitmq:3-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "check_port_connectivity"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # 3. Simulator
+  simulator:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        PROJECT_PATH: Traffic.Simulator/Traffic.Simulator.csproj
+    environment:
+      - INGESTION_PROXY_URL=http://ingestor:5000
+    command: dotnet Traffic.Simulator.dll
+    depends_on:
+      ingestor:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+
+  # 4. Ingestor
+  ingestor:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        PROJECT_PATH: Traffic.Ingestion.Proxy/Traffic.Ingestion.Proxy.csproj
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+    command: dotnet Traffic.Ingestion.Proxy.dll
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  # 5. Analytics Engine
+  analytics-engine:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        PROJECT_PATH: Traffic.AnalyticsEngine/Traffic.AnalyticsEngine.csproj
+    environment:
+      - DB_CONNECTION=Host=db;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};TrustServerCertificate=True
+      - RABBITMQ_HOST=rabbitmq
+    command: dotnet Traffic.AnalyticsEngine.dll
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  # 6. Dashboard
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        PROJECT_PATH: Traffic.Dashboard/Traffic.Dashboard.csproj
+    environment:
+      - DB_CONNECTION=Host=db;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};TrustServerCertificate=True
+    command: dotnet Traffic.Dashboard.dll
+    ports:
+      - "5158:8080"
+    depends_on:
+      analytics-engine:
+        condition: service_started
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
