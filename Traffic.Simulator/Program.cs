@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Traffic.Core.Models;
@@ -16,7 +17,7 @@ namespace Traffic.Simulator
 
         private static async Task Main(string[] args)
         {
-            Console.OutputEncoding = System.Text.Encoding.UTF8;
+            Console.OutputEncoding = Encoding.UTF8;
 
             Console.ForegroundColor = ConsoleColor.Cyan;
             Console.WriteLine("=====================================================");
@@ -60,43 +61,65 @@ namespace Traffic.Simulator
             string[] vehicleTypes = { "car", "truck", "motorcycle", "bus" };
             string[] tripwires = { "Line_Northbound_Entry", "Line_Southbound_Exit", "Lane_01_Cross" };
 
+            int messageCount = 0; // Tracks iterations for this specific stream
+
             Console.WriteLine($"[LAUNCH] Node {cameraId} spinning up target loop baseline: {baseInterval}ms");
 
             while (!token.IsCancellationRequested)
             {
                 try
                 {
-                    var detection = new VehicleDetection
-                    {
-                        EventId = Guid.NewGuid().ToString()[..8].ToUpper(),
-                        CameraId = cameraId,
-                        Timestamp = DateTime.UtcNow,
-                        VehicleType = vehicleTypes[random.Next(vehicleTypes.Length)],
-                        Confidence = Math.Round(random.NextDouble() * (0.99 - 0.55) + 0.55, 2),
-                        TripwireId = tripwires[random.Next(tripwires.Length)],
-                        BoundingBox = new BoundingBox
-                        {
-                            X = random.Next(0, 1920),
-                            Y = random.Next(0, 1080),
-                            Width = random.Next(50, 300),
-                            Height = random.Next(50, 300)
-                        }
-                    };
+                    messageCount++;
+                    HttpResponseMessage response;
 
-                    HttpResponseMessage response = await HttpClient.PostAsJsonAsync("api/telemetry", detection, token);
-
-                    if (response.IsSuccessStatusCode)
+                    // 💥 CHAOS CHECK: Exactly once every 75 messages, trigger an edge-case telemetry glitch
+                    if (messageCount % 5 == 0)
                     {
-                        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] 🟢 Node {cameraId} -> Passed {detection.VehicleType} ({detection.Confidence * 100}%)");
+                        // Valid JSON string syntax, but totally breaks the object schema rules expected by our processing layer
+                        string corruptedJson = "{ \"AnomalousGlitchEvent\": true, \"HardwareNodeState\": \"Degraded\", \"RawBufferDump\": [1,0,1,1,0] }";
+                        var content = new StringContent(corruptedJson, Encoding.UTF8, "application/json");
+
+                        response = await HttpClient.PostAsync("api/telemetry", content, token);
+
+                        Console.ForegroundColor = ConsoleColor.Yellow;
+                        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] 💥 Node {cameraId} experienced an anomalous glitch! Sent corrupted schema string.");
+                        Console.ResetColor();
                     }
                     else
                     {
-                        Console.ForegroundColor = ConsoleColor.Red;
-                        Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] 🛑 Node {cameraId} Error: HTTP Server returned code {response.StatusCode}");
-                        Console.ResetColor();
+                        // Standard operation: Construct a valid domain model instance
+                        var detection = new VehicleDetection
+                        {
+                            EventId = Guid.NewGuid().ToString()[..8].ToUpper(),
+                            CameraId = cameraId,
+                            Timestamp = DateTime.UtcNow,
+                            VehicleType = vehicleTypes[random.Next(vehicleTypes.Length)],
+                            Confidence = Math.Round(random.NextDouble() * (0.99 - 0.55) + 0.55, 2),
+                            TripwireId = tripwires[random.Next(tripwires.Length)],
+                            BoundingBox = new BoundingBox
+                            {
+                                X = random.Next(0, 1920),
+                                Y = random.Next(0, 1080),
+                                Width = random.Next(50, 300),
+                                Height = random.Next(50, 300)
+                            }
+                        };
+
+                        response = await HttpClient.PostAsJsonAsync("api/telemetry", detection, token);
+
+                        if (response.IsSuccessStatusCode)
+                        {
+                            Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] 🟢 Node {cameraId} -> Passed {detection.VehicleType} ({detection.Confidence * 100}%)");
+                        }
+                        else
+                        {
+                            Console.ForegroundColor = ConsoleColor.Red;
+                            Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] 🛑 Node {cameraId} Error: HTTP Server returned code {response.StatusCode}");
+                            Console.ResetColor();
+                        }
                     }
 
-                    // Moved safely inside the try block
+                    // Interval delay calculations
                     int variance = random.Next(-150, 150);
                     int sleepTime = Math.Max(100, baseInterval + variance);
                     await Task.Delay(sleepTime, token);
@@ -109,7 +132,6 @@ namespace Traffic.Simulator
                 }
                 catch (OperationCanceledException)
                 {
-                    // Cleanly catches the Task.Delay cancellation on Ctrl+C
                     break;
                 }
                 catch (Exception ex)

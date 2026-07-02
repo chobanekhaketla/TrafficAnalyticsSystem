@@ -1,10 +1,9 @@
 ﻿using System;
+using System.Collections.Generic; // 🛠️ Required for Dictionary arguments
 using System.Text;
-using System.Text.Json;
 using System.Threading.Tasks;
 using RabbitMQ.Client;
 using Traffic.Core.Interfaces;
-using Traffic.Core.Models;
 
 namespace Traffic.Ingestion.Proxy.Services
 {
@@ -26,23 +25,41 @@ namespace Traffic.Ingestion.Proxy.Services
             // If the channel is already open and running, bypass initialization
             if (_channel is { IsOpen: true }) return;
 
-            // In v7.x, creation and topology mapping are completely async task operations
             _connection = await _factory.CreateConnectionAsync();
             _channel = await _connection.CreateChannelAsync();
 
+            // 🔥 --- MATCHING RESILIENT DLX TOPO CONFIGURATION ---
+            string dlxExchange = "telemetry.dead-letter.exchange";
+            string deadLetterRoutingKey = "dead-letter-poison";
+
+            var mainQueueArguments = new Dictionary<string, object?>
+            {
+                { "x-dead-letter-exchange", dlxExchange },
+                { "x-dead-letter-routing-key", deadLetterRoutingKey }
+            };
+            // -----------------------------------------------------
+
             await _channel.ExchangeDeclareAsync(exchange: ExchangeName, type: ExchangeType.Direct, durable: true);
-            await _channel.QueueDeclareAsync(queue: "telemetry.processing.queue", durable: true, exclusive: false, autoDelete: false);
+
+            // Declare the main processing track passing the identical arguments mapping block
+            await _channel.QueueDeclareAsync(
+                queue: "telemetry.processing.queue",
+                durable: true,
+                exclusive: false,
+                autoDelete: false,
+                arguments: mainQueueArguments);
+
             await _channel.QueueBindAsync(queue: "telemetry.processing.queue", exchange: ExchangeName, routingKey: RoutingKey);
         }
 
-        public async Task PublishAsync(VehicleDetection detection)
+        // 🔄 MODIFIED: Changed parameter to accept the raw string directly from the proxy
+        public async Task PublishAsync(string jsonPayload)
         {
             await EnsureConnectedAsync();
 
-            string jsonPayload = JsonSerializer.Serialize(detection);
+            // ✂️ REMOVED: JsonSerializer.Serialize logic is gone since we are already dealing with raw text
             var body = Encoding.UTF8.GetBytes(jsonPayload);
 
-            // In v7.x, instantiate BasicProperties directly rather than calling CreateBasicProperties()
             var properties = new BasicProperties
             {
                 Persistent = true

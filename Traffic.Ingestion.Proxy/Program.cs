@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using System;
+using System.Text.Json; // 🛠️ Required for JsonElement
 using Traffic.AnalyticsEngine.Services;
 using Traffic.Core.Interfaces;
 using Traffic.Core.Models;
@@ -20,17 +21,23 @@ var app = builder.Build();
 
 Console.ForegroundColor = ConsoleColor.Magenta;
 Console.WriteLine("=====================================================");
-Console.WriteLine("     INGESTION PROXY ONLINE - LISTENING ON 5000      ");
+Console.WriteLine("      INGESTION PROXY ONLINE - LISTENING ON 5000      ");
 Console.WriteLine("=====================================================");
 Console.ResetColor();
 
-// CHANGE 3: Inject 'ITelemetryPublisher publisher' into the parameter list and call it
-app.MapPost("/api/telemetry", async (VehicleDetection detection, ITelemetryPublisher publisher) =>
+// 🔄 Ensure the first parameter is 'JsonElement rawPayload'
+app.MapPost("/api/telemetry", async (JsonElement rawPayload, ITelemetryPublisher publisher) =>
 {
-    // 👇 ADD THIS LINE HERE TO MAKE LOGS FLY
-    Console.WriteLine($"[PROXY RECEIVE] 🚗 Incoming {detection.VehicleType} from {detection.CameraId}!");
+    // 1. Extract the raw string text from the JSON element
+    string jsonString = rawPayload.GetRawText();
 
-    await publisher.PublishAsync(detection);
+    Console.ForegroundColor = ConsoleColor.Cyan;
+    Console.WriteLine($"[{DateTime.Now:HH:mm:ss}] 🌀 [PROXY RECEIVE] Intercepted raw string. Forwarding downstream...");
+    Console.ResetColor();
+
+    // 2. 🚨 FIX: Pass 'jsonString' here. Do NOT pass a 'detection' object.
+    await publisher.PublishAsync(jsonString);
+
     return Results.Accepted();
 });
 
