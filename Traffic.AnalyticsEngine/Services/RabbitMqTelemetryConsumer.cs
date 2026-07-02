@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -21,7 +21,7 @@ namespace Traffic.AnalyticsEngine.Services
         public RabbitMqTelemetryConsumer(VehicleAnalyticsProcessor analyticsProcessor)
         {
             _analyticsProcessor = analyticsProcessor;
-            _factory = new ConnectionFactory() { HostName = "localhost" };
+            _factory = new ConnectionFactory() { HostName = Environment.GetEnvironmentVariable("RABBITMQ_HOST") ?? "rabbitmq" };
         }
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
