@@ -10,6 +10,7 @@ using Traffic.Core.Models;
 using Traffic.Ingestion.Proxy.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Configuration.AddJsonFile("appsettings.Ingestion.Proxy.json", optional: true, reloadOnChange: true);
 
 // Force the app to listen on Port 5000 exactly as our simulator expects and register service
 builder.Services.AddSingleton<VehicleAnalyticsProcessor>();
