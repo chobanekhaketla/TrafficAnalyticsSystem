@@ -1,0 +1,30 @@
+﻿@model Traffic.Dashboard.Models.DashboardViewModel
+
+<div class="row mb-4">
+    <div class="col-md-4">
+        <div class="card shadow-sm border-0 bg-primary text-white">
+            <div class="card-body">
+                <h6 class="text-white-50 text-uppercase">Total Detections</h6>
+                <h3>@Model.TotalVehicles</h3>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card shadow-sm border-0 bg-info text-white">
+            <div class="card-body">
+                <h6 class="text-white-50 text-uppercase">Busiest Camera</h6>
+                <h3>@Model.BusiestCamera</h3>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card shadow-sm border-0 bg-warning">
+            <div class="card-body">
+                <h6 class="text-dark text-uppercase">Top Vehicle Type</h6>
+                <h3>@(Model.VehicleTypeCounts.OrderByDescending(x => x.Value).FirstOrDefault().Key ?? "None")</h3>
+            </div>
+        </div>
+    </div>
+</div>
+
+<partial name="_DetectionTable" model="Model.RecentDetections" />
