@@ -24,7 +24,7 @@
   </ItemGroup>
 
   <ItemGroup>
-  <None Update="appsettings.AnalyticsEngine.json">
+  <None Update="appsettings.Analytics.Engine.json">
     <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
   </None>
 </ItemGroup>

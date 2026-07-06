@@ -64,11 +64,11 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        PROJECT_PATH: Traffic.AnalyticsEngine/Traffic.AnalyticsEngine.csproj
+        PROJECT_PATH: Traffic.Analytics.Engine/Traffic.Analytics.Engine.csproj
     environment:
       - DB_CONNECTION=Host=db;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};TrustServerCertificate=True
       - RABBITMQ_HOST=rabbitmq
-    command: dotnet Traffic.AnalyticsEngine.dll
+    command: dotnet Traffic.Analytics.Engine.dll
     depends_on:
       db:
         condition: service_healthy

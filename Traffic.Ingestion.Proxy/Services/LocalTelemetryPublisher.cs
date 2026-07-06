@@ -1,7 +1,7 @@
 ﻿using System;
 using System.Text.Json; // 🛠️ Added for local deserialization
 using System.Threading.Tasks;
-using Traffic.AnalyticsEngine.Services;
+using Traffic.Analytics.Engine.Services;
 using Traffic.Core.Interfaces;
 using Traffic.Core.Models;
 

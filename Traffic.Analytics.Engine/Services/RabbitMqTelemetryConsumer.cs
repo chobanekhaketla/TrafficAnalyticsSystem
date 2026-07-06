@@ -8,7 +8,7 @@ using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 using Traffic.Core.Models;
 
-namespace Traffic.AnalyticsEngine.Services
+namespace Traffic.Analytics.Engine.Services
 {
     public class RabbitMqTelemetryConsumer : BackgroundService
     {

@@ -9,7 +9,7 @@ using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 using Traffic.Core.Models;
 
-namespace Traffic.AnalyticsEngine
+namespace Traffic.Analytics.Engine
 {
     internal class Program
     {
