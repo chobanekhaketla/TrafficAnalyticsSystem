@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using System;
 using System.Text.Json; // 🛠️ Required for JsonElement
-using Traffic.AnalyticsEngine.Services;
+using Traffic.Analytics.Engine.Services;
 using Traffic.Core.Interfaces;
 using Traffic.Core.Models;
 using Traffic.Ingestion.Proxy.Services;

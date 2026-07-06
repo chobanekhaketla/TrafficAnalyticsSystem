@@ -4,7 +4,7 @@ using System.Linq;
 using System.Threading; // Added for Interlocked atomic counters
 using Traffic.Core.Models;
 
-namespace Traffic.AnalyticsEngine.Services
+namespace Traffic.Analytics.Engine.Services
 {
     public class VehicleAnalyticsProcessor
     {

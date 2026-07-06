@@ -9,7 +9,7 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Traffic.Simulator", "Traffi
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Traffic.Ingestion.Proxy", "Traffic.Ingestion.Proxy\Traffic.Ingestion.Proxy.csproj", "{057C523F-C686-4D1A-B183-849684AC04B8}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Traffic.AnalyticsEngine", "Traffic.AnalyticsEngine\Traffic.AnalyticsEngine.csproj", "{902E2897-1AA3-4FAB-870B-A691AE2AA87C}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Traffic.Analytics.Engine", "Traffic.Analytics.Engine\Traffic.Analytics.Engine.csproj", "{902E2897-1AA3-4FAB-870B-A691AE2AA87C}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Traffic.Dashboard", "Traffic.Dashboard\Traffic.Dashboard.csproj", "{CE7543AF-F34A-4C5C-B442-E7C31D32008A}"
 EndProject

@@ -13,7 +13,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Traffic.AnalyticsEngine\Traffic.AnalyticsEngine.csproj" />
+    <ProjectReference Include="..\Traffic.Analytics.Engine\Traffic.Analytics.Engine.csproj" />
     <ProjectReference Include="..\Traffic.Core\Traffic.Core.csproj" />
   </ItemGroup>
 
