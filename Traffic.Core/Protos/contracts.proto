@@ -1,0 +1,36 @@
+syntax = "proto3";
+
+package traffic.core.v1;
+
+option csharp_namespace = "Traffic.Core.Models";
+
+import "google/protobuf/timestamp.proto";
+
+// Required fields across all messages: event_id, camera_id, timestamp
+// These must always be present for valid domain events.
+
+message BoundingBox {
+  int32 x = 1;
+  int32 y = 2;
+  int32 width = 3;
+  int32 height = 4;
+}
+
+enum VehicleType {
+  VEHICLE_TYPE_UNSPECIFIED = 0;
+  VEHICLE_TYPE_CAR = 1;
+  VEHICLE_TYPE_TRUCK = 2;
+  VEHICLE_TYPE_MOTORCYCLE = 3;
+  VEHICLE_TYPE_BUS = 4;
+}
+
+message VehicleDetection {
+  string event_id = 1;
+  string camera_id = 2;
+  google.protobuf.Timestamp timestamp = 3;
+  VehicleType vehicle_type = 4;
+  double confidence = 5;
+  BoundingBox bounding_box = 6;
+  string tripwire_id = 7;
+  reserved 8 to 15;
+}

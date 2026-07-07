@@ -1,11 +1,10 @@
-﻿using System;
-using System.Threading.Tasks;
+﻿using System.Threading.Tasks;
+using Traffic.Core.Messages;
 
 namespace Traffic.Core.Interfaces
 {
     public interface ITelemetryPublisher
     {
-        // 🔄 changed from VehicleDetection to string
-        Task PublishAsync(string jsonPayload);
+        Task PublishAsync(EventEnvelope envelope);
     }
 }

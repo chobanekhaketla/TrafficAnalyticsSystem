@@ -1,8 +1,10 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using Traffic.Dashboard.Services;
 
 namespace Traffic.Dashboard.Controllers;
 
+[Authorize]
 public class DashboardController : Controller
 {
     private readonly TelemetryService _telemetryService;

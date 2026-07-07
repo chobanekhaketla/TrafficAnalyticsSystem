@@ -1,25 +1,26 @@
+using Google.Protobuf.WellKnownTypes;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using Traffic.Core.Models;
-using Traffic.Dashboard.Models; // Ensure this matches where you put your ViewModel
+using Traffic.Dashboard.Models;
 
 namespace Traffic.Dashboard.Services;
 
 public class TelemetryService
 {
-    private readonly string _connectionString;
+    private readonly NpgsqlDataSource _dataSource;
+    private readonly ILogger<TelemetryService> _logger;
 
-    public TelemetryService(IConfiguration config)
+    public TelemetryService(NpgsqlDataSource dataSource, ILogger<TelemetryService> logger)
     {
-        _connectionString = Environment.GetEnvironmentVariable("DB_CONNECTION")
-            ?? config.GetConnectionString("TrafficDb")!;
+        _dataSource = dataSource;
+        _logger = logger;
     }
 
-    // Existing method kept for the partial view table
     public async Task<List<VehicleDetection>> GetRecentDetectionsAsync(int limit)
     {
         var list = new List<VehicleDetection>();
-        await using var dataSource = NpgsqlDataSource.Create(_connectionString);
-        await using var cmd = dataSource.CreateCommand(
+        await using var cmd = _dataSource.CreateCommand(
             "SELECT EventId, CameraId, VehicleType, Confidence, Timestamp FROM VehicleDetections ORDER BY Timestamp DESC LIMIT @limit");
 
         cmd.Parameters.AddWithValue("limit", limit);
@@ -31,31 +32,26 @@ public class TelemetryService
             {
                 EventId = reader.GetString(0),
                 CameraId = reader.GetString(1),
-                VehicleType = reader.GetString(2),
+                VehicleType = System.Enum.Parse<VehicleType>(reader.GetString(2)),
                 Confidence = reader.GetDouble(3),
-                Timestamp = reader.GetDateTime(4)
+                Timestamp = Timestamp.FromDateTime(
+                    DateTime.SpecifyKind(reader.GetDateTime(4), DateTimeKind.Utc))
             });
         }
         return list;
     }
 
-    // New method for your KPI cards and stats
     public async Task<DashboardViewModel> GetDashboardStatsAsync()
     {
-        await using var dataSource = NpgsqlDataSource.Create(_connectionString);
-
-        // 1. Get Total Count
-        await using var cmdTotal = dataSource.CreateCommand("SELECT COUNT(*) FROM VehicleDetections");
+        await using var cmdTotal = _dataSource.CreateCommand("SELECT COUNT(*) FROM VehicleDetections");
         var total = Convert.ToInt32(await cmdTotal.ExecuteScalarAsync());
 
-        // 2. Get Busiest Camera
-        await using var cmdCamera = dataSource.CreateCommand(
+        await using var cmdCamera = _dataSource.CreateCommand(
             "SELECT CameraId FROM VehicleDetections GROUP BY CameraId ORDER BY COUNT(*) DESC LIMIT 1");
         var busiestCamera = (string?)await cmdCamera.ExecuteScalarAsync() ?? "None";
 
-        // 3. Get Vehicle Type Counts
         var vehicleCounts = new Dictionary<string, int>();
-        await using var cmdTypes = dataSource.CreateCommand(
+        await using var cmdTypes = _dataSource.CreateCommand(
             "SELECT VehicleType, COUNT(*) FROM VehicleDetections GROUP BY VehicleType");
 
         await using var reader = await cmdTypes.ExecuteReaderAsync();
@@ -64,7 +60,6 @@ public class TelemetryService
             vehicleCounts.Add(reader.GetString(0), reader.GetInt32(1));
         }
 
-        // Return the full model
         return new DashboardViewModel
         {
             RecentDetections = await GetRecentDetectionsAsync(10),
