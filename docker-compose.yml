@@ -46,7 +46,26 @@ services:
       rabbitmq:
         condition: service_healthy
 
-  # 4. Ingestor
+  # 4. Schema Registry
+  schema-registry:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        PROJECT_PATH: Traffic.SchemaRegistry/Traffic.SchemaRegistry.csproj
+    environment:
+      - Database__ConnectionString=Host=db;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};TrustServerCertificate=True
+    command: dotnet Traffic.SchemaRegistry.dll
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5092/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # 5. Ingestor
   ingestor:
     build:
       context: .
@@ -56,6 +75,7 @@ services:
     environment:
       - RabbitMQ__Host=rabbitmq
       - Database__ConnectionString=Host=db;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};TrustServerCertificate=True
+      - SchemaRegistry__BaseUrl=http://schema-registry:5092
     command: dotnet Traffic.Ingestion.Proxy.dll
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
@@ -65,8 +85,10 @@ services:
     depends_on:
       rabbitmq:
         condition: service_healthy
+      schema-registry:
+        condition: service_healthy
 
-  # 5. Analytics Engine
+  # 6. Analytics Engine
   analytics-engine:
     build:
       context: .
@@ -76,6 +98,7 @@ services:
     environment:
       - Database__ConnectionString=Host=db;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};TrustServerCertificate=True
       - RabbitMQ__Host=rabbitmq
+      - SchemaRegistry__BaseUrl=http://schema-registry:5092
     command: dotnet Traffic.Analytics.Engine.dll
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:5091/health"]
@@ -87,8 +110,10 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      schema-registry:
+        condition: service_healthy
 
-  # 6. Dashboard
+  # 7. Dashboard
   dashboard:
     build:
       context: .

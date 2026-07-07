@@ -10,12 +10,19 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using OpenTelemetry.Trace;
 using Traffic.Core.Interfaces;
 using Traffic.Core.Messages;
 using Traffic.Ingestion.Proxy.Configuration;
 using Traffic.Ingestion.Proxy.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// OpenTelemetry tracing
+builder.Services.AddOpenTelemetry()
+    .WithTracing(t => t
+        .AddAspNetCoreInstrumentation()
+        .AddConsoleExporter());
 
 // Add configuration binding with validation
 builder.Services.Configure<IngestionProxyOptions>(builder.Configuration.GetSection(IngestionProxyOptions.SectionName));
@@ -40,6 +47,14 @@ if (string.IsNullOrEmpty(connectionString))
 }
 
 builder.Services.AddSingleton(NpgsqlDataSource.Create(connectionString));
+
+var schemaRegistryUrl = builder.Configuration.GetValue<string>("SchemaRegistry:BaseUrl")
+    ?? throw new InvalidOperationException("SchemaRegistry:BaseUrl configuration is required.");
+
+builder.Services.AddHttpClient<Traffic.Core.Clients.ISchemaRegistryClient, Traffic.Core.Clients.SchemaRegistryClient>(client =>
+{
+    client.BaseAddress = new Uri(schemaRegistryUrl);
+});
 
 builder.Services.AddSingleton<ITelemetryPublisher, RabbitMqTelemetryPublisher>();
 builder.Services.AddSingleton<OutboxWriter>();

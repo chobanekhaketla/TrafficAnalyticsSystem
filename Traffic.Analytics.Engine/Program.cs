@@ -4,11 +4,19 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Npgsql;
+using OpenTelemetry.Trace;
 using RabbitMQ.Client;
 using Traffic.Analytics.Engine.Configuration;
 using Traffic.Analytics.Engine.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// OpenTelemetry tracing
+builder.Services.AddOpenTelemetry()
+    .WithTracing(t => t
+        .AddAspNetCoreInstrumentation()
+        .AddSource("Traffic.Analytics.Engine")
+        .AddConsoleExporter());
 
 // Add configuration binding with validation
 builder.Services.Configure<DatabaseOptions>(builder.Configuration.GetSection(DatabaseOptions.SectionName));
@@ -32,6 +40,14 @@ if (string.IsNullOrEmpty(connectionString))
 
 var rabbitMqOptions = builder.Configuration.GetSection(RabbitMqOptions.SectionName).Get<RabbitMqOptions>()!;
 var rabbitMqHost = rabbitMqOptions.Host;
+
+var schemaRegistryUrl = builder.Configuration.GetValue<string>("SchemaRegistry:BaseUrl")
+    ?? throw new InvalidOperationException("SchemaRegistry:BaseUrl configuration is required.");
+
+builder.Services.AddHttpClient<Traffic.Core.Clients.ISchemaRegistryClient, Traffic.Core.Clients.SchemaRegistryClient>(client =>
+{
+    client.BaseAddress = new Uri(schemaRegistryUrl);
+});
 
 builder.Services.AddSingleton(NpgsqlDataSource.Create(connectionString));
 builder.Services.AddSingleton<IConnectionFactory>(new ConnectionFactory { HostName = rabbitMqHost });

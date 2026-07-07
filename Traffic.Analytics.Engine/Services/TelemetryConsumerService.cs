@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Hosting;
@@ -6,6 +7,7 @@ using Npgsql;
 using NpgsqlTypes;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
+using Traffic.Core.Clients;
 using Traffic.Core.Messages;
 using Traffic.Core.Messaging;
 using Traffic.Core.Models;
@@ -14,17 +16,22 @@ namespace Traffic.Analytics.Engine.Services;
 
 public class TelemetryConsumerService : BackgroundService
 {
+    private static readonly ActivitySource ActivitySource = new("Traffic.Analytics.Engine");
+
     private readonly NpgsqlDataSource _dataSource;
     private readonly IConnectionFactory _connectionFactory;
+    private readonly ISchemaRegistryClient _schemaRegistry;
     private readonly ILogger<TelemetryConsumerService> _logger;
 
     public TelemetryConsumerService(
         NpgsqlDataSource dataSource,
         IConnectionFactory connectionFactory,
+        ISchemaRegistryClient schemaRegistry,
         ILogger<TelemetryConsumerService> logger)
     {
         _dataSource = dataSource;
         _connectionFactory = connectionFactory;
+        _schemaRegistry = schemaRegistry;
         _logger = logger;
     }
 
@@ -86,11 +93,29 @@ public class TelemetryConsumerService : BackgroundService
 
             try
             {
+                var parentTraceId = ea.BasicProperties.Headers?.TryGetValue("traceparent", out var tp) == true
+                    ? tp as string
+                    : null;
+
+                using var activity = ActivitySource.StartActivity("ProcessEnvelope", ActivityKind.Consumer);
+                if (parentTraceId != null)
+                {
+                    activity?.SetParentId(parentTraceId);
+                }
+
                 var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
                 var envelope = JsonSerializer.Deserialize<EventEnvelope>(jsonPayload, options);
                 if (envelope == null || string.IsNullOrWhiteSpace(envelope.IdempotencyKey))
                 {
                     throw new JsonException("Invalid or missing EventEnvelope");
+                }
+
+                bool compatible = await _schemaRegistry.IsSchemaCompatibleAsync(envelope.EventType, envelope.SchemaVersion);
+                if (!compatible)
+                {
+                    _logger.LogWarning("Schema {EventType} v{Version} not compatible, rejecting", envelope.EventType, envelope.SchemaVersion);
+                    await mainChannel.BasicRejectAsync(deliveryTag: ea.DeliveryTag, requeue: false);
+                    return;
                 }
 
                 if (!await TryClaimIdempotencyAsync(envelope))
@@ -173,6 +198,16 @@ public class TelemetryConsumerService : BackgroundService
         {
             try
             {
+                var parentTraceId = ea.BasicProperties.Headers?.TryGetValue("traceparent", out var tp) == true
+                    ? tp as string
+                    : null;
+
+                using var activity = ActivitySource.StartActivity("ProcessDlqMessage", ActivityKind.Consumer);
+                if (parentTraceId != null)
+                {
+                    activity?.SetParentId(parentTraceId);
+                }
+
                 byte[] body = ea.Body.ToArray();
                 string rawJson = Encoding.UTF8.GetString(body);
 

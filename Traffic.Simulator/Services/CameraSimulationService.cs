@@ -34,18 +34,12 @@ public class CameraSimulationService : BackgroundService
     {
         _logger.LogInformation("Traffic Metrics Radar Simulator initiated");
 
-        var activeCameras = new[]
+        var cameras = _simulatorOptions.Value.Cameras;
+        var simulationTasks = new Task[cameras.Length];
+        for (int i = 0; i < cameras.Length; i++)
         {
-            new { Id = "CAM-JHB-RISSICK-01", Type = "Highway", IntervalMs = 800 },
-            new { Id = "CAM-JHB-ALICELN-02", Type = "Business", IntervalMs = 1500 },
-            new { Id = "CAM-JHB-SUBURB-03",  Type = "Suburban", IntervalMs = 4000 }
-        };
-
-        var simulationTasks = new Task[activeCameras.Length];
-        for (int i = 0; i < activeCameras.Length; i++)
-        {
-            var camera = activeCameras[i];
-            simulationTasks[i] = StartCameraStreamAsync(camera.Id, camera.IntervalMs, stoppingToken);
+            var camera = cameras[i];
+            simulationTasks[i] = StartCameraStreamAsync(camera, stoppingToken);
         }
 
         await Task.WhenAll(simulationTasks);
@@ -53,21 +47,24 @@ public class CameraSimulationService : BackgroundService
         _logger.LogInformation("All camera streams disconnected");
     }
 
-    private async Task StartCameraStreamAsync(string cameraId, int baseInterval, CancellationToken token)
+    private async Task StartCameraStreamAsync(CameraConfig camera, CancellationToken token)
     {
-        var random = new Random(_simulatorOptions.Value.RandomSeed);
-        Traffic.Core.Models.VehicleType[] vehicleTypes =
-        [
-            Traffic.Core.Models.VehicleType.Car,
-            Traffic.Core.Models.VehicleType.Truck,
-            Traffic.Core.Models.VehicleType.Motorcycle,
-            Traffic.Core.Models.VehicleType.Bus
-        ];
-        string[] tripwires = { "Line_Northbound_Entry", "Line_Southbound_Exit", "Lane_01_Cross" };
+        var random = new Random(_simulatorOptions.Value.RandomSeed + camera.Id.GetHashCode());
         string correlationId = Guid.NewGuid().ToString();
         int messageCount = 0;
 
-        _logger.LogInformation("Camera {CameraId} starting with interval {Interval}ms", cameraId, baseInterval);
+        Func<Random, string, VehicleDetection> generator = camera.Scenario switch
+        {
+            "RushHour" => ScenarioGenerators.GenerateRushHour,
+            "Highway" => ScenarioGenerators.GenerateHighway,
+            "QuietRoad" => ScenarioGenerators.GenerateQuietRoad,
+            _ => throw new InvalidOperationException($"Unknown scenario '{camera.Scenario}' for camera {camera.Id}")
+        };
+
+        _logger.LogInformation("Camera {CameraId} starting with scenario {Scenario}, interval {Interval}ms",
+            camera.Id, camera.Scenario, camera.IntervalMs);
+
+        var client = _httpClientFactory.CreateClient("IngestionProxy");
 
         while (!token.IsCancellationRequested)
         {
@@ -92,27 +89,11 @@ public class CameraSimulationService : BackgroundService
                         Payload = Encoding.UTF8.GetBytes(corruptedJson),
                         ContentType = "application/json"
                     };
-                    _logger.LogWarning("Camera {CameraId} injected corrupted payload (chaos event)", cameraId);
+                    _logger.LogWarning("Camera {CameraId} injected corrupted payload (chaos event)", camera.Id);
                 }
                 else
                 {
-                    var detection = new VehicleDetection
-                    {
-                        EventId = Guid.NewGuid().ToString()[..8].ToUpper(),
-                        CameraId = cameraId,
-                        Timestamp = Timestamp.FromDateTime(DateTime.UtcNow),
-                        VehicleType = vehicleTypes[random.Next(vehicleTypes.Length)],
-                        Confidence = Math.Round(random.NextDouble() * (0.99 - 0.55) + 0.55, 2),
-                        TripwireId = tripwires[random.Next(tripwires.Length)],
-                        BoundingBox = new BoundingBox
-                        {
-                            X = random.Next(0, 1920),
-                            Y = random.Next(0, 1080),
-                            Width = random.Next(50, 300),
-                            Height = random.Next(50, 300)
-                        }
-                    };
-
+                    var detection = generator(random, camera.Id);
                     vehicleTypeLabel = detection.VehicleType.ToString();
 
                     envelope = new EventEnvelope
@@ -129,7 +110,6 @@ public class CameraSimulationService : BackgroundService
                     };
                 }
 
-                var client = _httpClientFactory.CreateClient("IngestionProxy");
                 using var request = new HttpRequestMessage(HttpMethod.Post, "api/v1/telemetry")
                 {
                     Content = JsonContent.Create(envelope)
@@ -139,20 +119,20 @@ public class CameraSimulationService : BackgroundService
 
                 if (response.IsSuccessStatusCode && messageCount % 5 != 0)
                 {
-                    _logger.LogInformation("Camera {CameraId} sent {VehicleType}", cameraId, vehicleTypeLabel);
+                    _logger.LogInformation("Camera {CameraId} sent {VehicleType}", camera.Id, vehicleTypeLabel);
                 }
                 else if (!response.IsSuccessStatusCode)
                 {
-                    _logger.LogError("Camera {CameraId} HTTP error: {StatusCode}", cameraId, response.StatusCode);
+                    _logger.LogError("Camera {CameraId} HTTP error: {StatusCode}", camera.Id, response.StatusCode);
                 }
 
                 int variance = random.Next(-150, 150);
-                int sleepTime = Math.Max(100, baseInterval + variance);
+                int sleepTime = Math.Max(100, camera.IntervalMs + variance);
                 await Task.Delay(sleepTime, token);
             }
-            catch (HttpRequestException)
+            catch (HttpRequestException) when (!token.IsCancellationRequested)
             {
-                _logger.LogWarning("Camera {CameraId} ingestion proxy offline, retrying...", cameraId);
+                _logger.LogWarning("Camera {CameraId} ingestion proxy offline, retrying...", camera.Id);
             }
             catch (OperationCanceledException)
             {
@@ -160,7 +140,7 @@ public class CameraSimulationService : BackgroundService
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Unexpected error on camera {CameraId}", cameraId);
+                _logger.LogError(ex, "Unexpected error on camera {CameraId}", camera.Id);
             }
         }
     }

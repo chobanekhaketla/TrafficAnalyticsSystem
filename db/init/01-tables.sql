@@ -43,3 +43,13 @@ CREATE TABLE IF NOT EXISTS outbox_messages (
     retry_count INTEGER NOT NULL DEFAULT 0,
     last_error TEXT NULL
 );
+
+-- schema_registry: known schema versions for runtime contract validation
+CREATE TABLE IF NOT EXISTS schema_registry (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    version INT NOT NULL,
+    schema_text TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    UNIQUE(name, version)
+);

@@ -8,6 +8,7 @@ COPY Traffic.Ingestion.Proxy/Traffic.Ingestion.Proxy.csproj Traffic.Ingestion.Pr
 COPY Traffic.Analytics.Engine/Traffic.Analytics.Engine.csproj Traffic.Analytics.Engine/
 COPY Traffic.Dashboard/Traffic.Dashboard.csproj Traffic.Dashboard/
 COPY Traffic.Simulator/Traffic.Simulator.csproj Traffic.Simulator/
+COPY Traffic.SchemaRegistry/Traffic.SchemaRegistry.csproj Traffic.SchemaRegistry/
 # Restore dependencies (cached until any csproj changes)
 ARG PROJECT_PATH
 RUN dotnet restore "$PROJECT_PATH"
