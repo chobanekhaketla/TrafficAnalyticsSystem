@@ -10,6 +10,7 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql
+      - ./db/init:/docker-entrypoint-initdb.d
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
       interval: 5s
@@ -36,7 +37,8 @@ services:
       args:
         PROJECT_PATH: Traffic.Simulator/Traffic.Simulator.csproj
     environment:
-      - INGESTION_PROXY_URL=http://ingestor:5000
+      - IngestionProxy__BaseUrl=http://ingestor:5000
+      - Auth__ApiKey=${AUTH_API_KEY:REDACTED_CREDENTIAL_1}
     command: dotnet Traffic.Simulator.dll
     depends_on:
       ingestor:
@@ -52,8 +54,14 @@ services:
       args:
         PROJECT_PATH: Traffic.Ingestion.Proxy/Traffic.Ingestion.Proxy.csproj
     environment:
-      - RABBITMQ_HOST=rabbitmq
+      - RabbitMQ__Host=rabbitmq
+      - Database__ConnectionString=Host=db;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};TrustServerCertificate=True
     command: dotnet Traffic.Ingestion.Proxy.dll
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -66,9 +74,14 @@ services:
       args:
         PROJECT_PATH: Traffic.Analytics.Engine/Traffic.Analytics.Engine.csproj
     environment:
-      - DB_CONNECTION=Host=db;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};TrustServerCertificate=True
-      - RABBITMQ_HOST=rabbitmq
+      - Database__ConnectionString=Host=db;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};TrustServerCertificate=True
+      - RabbitMQ__Host=rabbitmq
     command: dotnet Traffic.Analytics.Engine.dll
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5091/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     depends_on:
       db:
         condition: service_healthy
@@ -83,10 +96,14 @@ services:
       args:
         PROJECT_PATH: Traffic.Dashboard/Traffic.Dashboard.csproj
     environment:
-      - DB_CONNECTION=Host=db;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};TrustServerCertificate=True
+      - Database__ConnectionString=Host=db;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};TrustServerCertificate=True
+      - Auth__DashboardPassword=${DASHBOARD_PASSWORD:REDACTED_CREDENTIAL_0}
     command: dotnet Traffic.Dashboard.dll
-    ports:
-      - "5158:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     depends_on:
       analytics-engine:
         condition: service_started

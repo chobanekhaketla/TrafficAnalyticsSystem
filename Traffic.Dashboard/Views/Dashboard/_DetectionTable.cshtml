@@ -15,13 +15,13 @@
                 @foreach (var item in Model)
                 {
                     <tr>
-                        <td class="ps-4 text-secondary">@item.Timestamp.ToLocalTime().ToString("HH:mm:ss")</td>
+                        <td class="ps-4 text-secondary">@item.Timestamp.ToDateTime().ToLocalTime().ToString("HH:mm:ss")</td>
                         <td><span class="badge bg-light text-dark border">@item.CameraId</span></td>
                         <td>
                             @{
-                                string badgeClass = item.VehicleType?.ToLower() == "truck" ? "bg-warning text-dark" : "bg-primary";
+                                string badgeClass = item.VehicleType.ToString().ToLowerInvariant() == "truck" ? "bg-warning text-dark" : "bg-primary";
                             }
-                            <span class="badge @badgeClass rounded-pill">@item.VehicleType?.ToUpper()</span>
+                            <span class="badge @badgeClass rounded-pill">@item.VehicleType.ToString().ToUpperInvariant()</span>
                         </td>
                         <td class="pe-4" style="width: 200px;">
                             <div class="d-flex align-items-center">

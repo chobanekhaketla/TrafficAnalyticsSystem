@@ -1,0 +1,14 @@
+.env
+.git/
+.gitignore
+bin/
+obj/
+tests/
+stubs/
+node_modules/
+*.md
+.github/
+.vs/
+*.user
+*.suo
+docker-compose*.yml
