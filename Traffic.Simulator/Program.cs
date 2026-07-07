@@ -25,6 +25,10 @@ var host = Host.CreateDefaultBuilder(args)
 
         services.AddHostedService<CameraSimulationService>();
     })
+    .ConfigureAppConfiguration(builder =>
+    {
+        builder.AddJsonFile("appsettings.Simulator.json", optional: true, reloadOnChange: false);
+    })
     .ConfigureLogging(logging =>
     {
         logging.AddConsole();

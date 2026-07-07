@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Npgsql;
+using Traffic.Core.Clients;
 using Traffic.Core.Interfaces;
 using Traffic.Core.Messages;
 
@@ -15,15 +16,17 @@ namespace Traffic.Ingestion.Proxy.Services
     {
         private readonly NpgsqlDataSource _dataSource;
         private readonly ITelemetryPublisher _publisher;
+        private readonly ISchemaRegistryClient _schemaRegistry;
         private readonly ILogger<OutboxRelayService> _logger;
 
         private const int BaseDelayMs = 2000;
         private const int MaxDelayMs = 60000;
 
-        public OutboxRelayService(NpgsqlDataSource dataSource, ITelemetryPublisher publisher, ILogger<OutboxRelayService> logger)
+        public OutboxRelayService(NpgsqlDataSource dataSource, ITelemetryPublisher publisher, ISchemaRegistryClient schemaRegistry, ILogger<OutboxRelayService> logger)
         {
             _dataSource = dataSource;
             _publisher = publisher;
+            _schemaRegistry = schemaRegistry;
             _logger = logger;
         }
 
@@ -97,6 +100,13 @@ namespace Traffic.Ingestion.Proxy.Services
                     var envelope = JsonSerializer.Deserialize<EventEnvelope>(json);
                     if (envelope != null)
                     {
+                        bool compatible = await _schemaRegistry.IsSchemaCompatibleAsync(envelope.EventType, envelope.SchemaVersion, ct);
+                        if (!compatible)
+                        {
+                            _logger.LogWarning("Schema {EventType} v{Version} not compatible, skipping publish for {Id}", envelope.EventType, envelope.SchemaVersion, id);
+                            continue;
+                        }
+
                         await _publisher.PublishAsync(envelope);
                     }
 

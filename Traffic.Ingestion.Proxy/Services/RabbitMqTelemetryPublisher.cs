@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -55,8 +56,15 @@ namespace Traffic.Ingestion.Proxy.Services
 
             var properties = new BasicProperties
             {
-                Persistent = true
+                Persistent = true,
+                Headers = new Dictionary<string, object?>()
             };
+
+            var activity = Activity.Current;
+            if (activity?.Id != null)
+            {
+                properties.Headers["traceparent"] = activity.Id;
+            }
 
             await _channel!.BasicPublishAsync(
                 exchange: Topology.MainExchange,
