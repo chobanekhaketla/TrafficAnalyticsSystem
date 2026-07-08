@@ -204,20 +204,35 @@ telemetry.dead-letter.exchange (direct)
 - `GET /health` — Health check
 - `GET /ready` — Readiness check
 
-### 7. Test Projects
+### 7. Traffic.Database.Migrations (Console App)
+
+**DbUp-based schema migration tool** that applies SQL migration scripts to PostgreSQL. Runs as a one-shot container in `docker-compose` before any app service starts, and is also used by test classes to create the schema in Testcontainers-based integration tests.
+
+| Feature | Detail |
+|---------|--------|
+| **Migration engine** | DbUp v5.0.40 with `dbup-postgresql` |
+| **Script source** | Embedded resource from `db/migrations/*.sql` (linked, not copied) |
+| **Entry point** | `Program.cs` accepts `--connection-string="..."` |
+| **Shared helper** | `DbUpRunner.Run(connectionString)` — used by all 5 integration test classes |
+| **Idempotent** | `IF NOT EXISTS` on all DDL; DbUp tracks `schemaversions` journal table |
+
+### 8. Test Projects
 
 | Project | Type | Tests |
 |---------|------|-------|
-| `tests/Traffic.Core.Tests` | xUnit | 12 tests: envelope creation, protobuf round-trip, topology constants, vehicle type preservation |
-| `tests/Traffic.Integration.Tests` | xUnit | Integration tests (requires running Docker stack) |
+| `tests/Traffic.Core.Tests` | xUnit | 20 tests: envelope creation, protobuf round-trip, topology constants, vehicle type preservation |
+| `tests/Traffic.Integration.Tests` | xUnit | 14 integration tests (requires running Docker stack) |
+| `tests/Traffic.Analytics.Engine.Tests` | xUnit | 3 black-box integration tests (PostgreSQL, RabbitMQ, WireMock) |
 
 ---
 
-## Database Schema (`db/init/01-tables.sql`)
+## Database Schema (`db/migrations/0001_initial_schema.sql`)
+
+Schema is applied via **DbUp migrations** at container startup (`migrate` service) and in integration test `InitializeAsync()`. All DDL uses `CREATE TABLE IF NOT EXISTS` for idempotency. Single source of truth is `db/migrations/0001_initial_schema.sql`.
 
 ```sql
 -- VehicleDetections: main analytics table (inserted by Analytics Engine)
-CREATE TABLE VehicleDetections (
+CREATE TABLE IF NOT EXISTS VehicleDetections (
     id BIGSERIAL PRIMARY KEY,
     EventId VARCHAR(255),
     CameraId VARCHAR(255) NOT NULL,
@@ -227,10 +242,10 @@ CREATE TABLE VehicleDetections (
     TripwireId VARCHAR(255),
     BboxX INTEGER, BboxY INTEGER, BboxWidth INTEGER, BboxHeight INTEGER
 );
-CREATE INDEX idx_vehicle_detections_camera_timestamp ON VehicleDetections (CameraId, Timestamp);
+CREATE INDEX IF NOT EXISTS idx_vehicle_detections_camera_timestamp ON VehicleDetections (CameraId, Timestamp);
 
 -- poisoned_detections: DLQ audit log
-CREATE TABLE poisoned_detections (
+CREATE TABLE IF NOT EXISTS poisoned_detections (
     id UUID PRIMARY KEY,
     raw_payload TEXT NOT NULL,
     exception_message TEXT NOT NULL,
@@ -238,7 +253,7 @@ CREATE TABLE poisoned_detections (
 );
 
 -- processed_events: idempotency dedup
-CREATE TABLE processed_events (
+CREATE TABLE IF NOT EXISTS processed_events (
     idempotency_key UUID PRIMARY KEY,
     event_id VARCHAR(255) NOT NULL,
     event_type VARCHAR(100) NOT NULL,
@@ -248,7 +263,7 @@ CREATE TABLE processed_events (
 );
 
 -- outbox_messages: transactional outbox for at-least-once delivery
-CREATE TABLE outbox_messages (
+CREATE TABLE IF NOT EXISTS outbox_messages (
     id UUID PRIMARY KEY,
     envelope_json TEXT NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT NOW(),
@@ -261,7 +276,7 @@ CREATE TABLE outbox_messages (
 );
 
 -- schema_registry: known schema versions for runtime contract validation
-CREATE TABLE schema_registry (
+CREATE TABLE IF NOT EXISTS schema_registry (
     id SERIAL PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
     version INT NOT NULL,
@@ -312,29 +327,33 @@ Base images pinned to SHA256 digests for reproducible builds.
 
 ### Docker Compose
 
-Seven services defined in `docker-compose.yml`:
+Eight services defined in `docker-compose.yml`:
 
 | Service | Port | Depends On | Healthcheck |
 |---------|------|-----------|-------------|
 | `db` (PostgreSQL) | 5432 | — | `pg_isready` |
 | `rabbitmq` (3-management) | 5672, 15672 | — | `rabbitmq-diagnostics check_port_connectivity` |
+| `migrate` (DbUp) | — | db (healthy) | — (one-shot, `service_completed_successfully`) |
 | `simulator` | — | ingestor, rabbitmq | — |
-| `schema-registry` | 5092 | db (healthy) | `curl :5092/health` |
-| `ingestor` | 5000 | rabbitmq, schema-registry | `curl :5000/health` |
-| `analytics-engine` | 5091 | db, rabbitmq, schema-registry | `curl :5091/health` |
-| `dashboard` | 8080 | analytics-engine, db | `curl :8080/health` |
+| `schema-registry` | 5092 | db, migrate (completed) | `curl :5092/health` |
+| `ingestor` | 5000 | rabbitmq, schema-registry, migrate (completed) | `curl :5000/health` |
+| `analytics-engine` | 5091 | db, rabbitmq, schema-registry, migrate (completed) | `curl :5091/health` |
+| `dashboard` | 8080 | analytics-engine, db, migrate (completed) | `curl :8080/health` |
 
 ### CI Pipeline (`.github/workflows/ci.yml`)
 
 Triggered on push/PR to `main`/`master`:
 
-1. `actions/checkout@v4`
-2. `actions/setup-dotnet@v4` (.NET 9.0.x)
+1. `actions/checkout@v7`
+2. `actions/setup-dotnet@v5` (.NET 9.0.x)
 3. `dotnet restore`
 4. `dotnet build --no-restore -c Release`
 5. `dotnet test tests/Traffic.Core.Tests` (unit tests)
-6. `docker compose build` (build all service images)
-7. `docker compose -f docker-compose.test.yml up --build --abort-on-container-exit` (integration test)
+6. **Validate database migration** — starts a PG container, runs `Traffic.Database.Migrations` against it, verifies exit code 0
+7. `dotnet test tests/Traffic.Integration.Tests` (14 integration tests — PG, RabbitMQ)
+8. `dotnet test tests/Traffic.Analytics.Engine.Tests` (3 engine tests — PG, RabbitMQ, WireMock)
+9. `docker compose build` (build all service images)
+10. `docker compose -f docker-compose.test.yml up --build --abort-on-container-exit` (e2e test)
 
 ---
 
@@ -397,8 +416,9 @@ TrafficAnalyticsSystem/
 ├── ProjectStructure.md               # This file
 ├── docker-compose.yml                # Full stack
 ├── docker-compose.test.yml           # CI integration test
-├── db/init/
-│   └── 01-tables.sql                 # All DDL
+├── db/
+│   └── migrations/
+│       └── 0001_initial_schema.sql   # DbUp migration (single source of truth)
 ├── Traffic.Core/                     # Shared library
 │   ├── Protos/contracts.proto
 │   ├── Messages/EventEnvelope.cs
@@ -409,6 +429,10 @@ TrafficAnalyticsSystem/
 │   ├── Clients/SchemaRegistryClient.cs
 │   ├── Enums/ContentTypes.cs
 │   └── VersionInfo.cs
+├── Traffic.Database.Migrations/      # DbUp schema migration tool
+│   ├── DbUpRunner.cs                 # Shared helper (used by tests)
+│   ├── Program.cs                    # CLI: --connection-string="..."
+│   └── Traffic.Database.Migrations.csproj
 ├── Traffic.Simulator/                # Background producer
 │   ├── Services/
 │   │   ├── CameraSimulationService.cs
@@ -442,6 +466,7 @@ TrafficAnalyticsSystem/
 │   ├── Models/SchemaEntry.cs
 │   └── Program.cs
 └── tests/
-    ├── Traffic.Core.Tests/           # 12 unit tests
-    └── Traffic.Integration.Tests/    # Integration tests
+    ├── Traffic.Core.Tests/           # 20 unit tests
+    ├── Traffic.Integration.Tests/    # 14 integration tests
+    └── Traffic.Analytics.Engine.Tests/ # 3 black-box tests
 ```

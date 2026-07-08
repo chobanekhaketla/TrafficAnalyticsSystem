@@ -1,6 +1,7 @@
 using Google.Protobuf.WellKnownTypes;
 using Npgsql;
 using Traffic.Core.Models;
+using Traffic.Database.Migrations;
 using Testcontainers.PostgreSql;
 
 namespace Traffic.Integration.Tests;
@@ -21,53 +22,7 @@ public class PostgreSqlIntegrationTests : IAsyncLifetime
         await _postgres.StartAsync();
         _connectionString = _postgres.GetConnectionString();
 
-        await using var conn = new NpgsqlConnection(_connectionString);
-        await conn.OpenAsync();
-        await using var cmd = conn.CreateCommand();
-
-        cmd.CommandText = """
-            CREATE TABLE IF NOT EXISTS VehicleDetections (
-                EventId VARCHAR(255),
-                CameraId VARCHAR(255) NOT NULL,
-                Timestamp TIMESTAMP NOT NULL,
-                VehicleType VARCHAR(50) NOT NULL,
-                Confidence DOUBLE PRECISION NOT NULL,
-                TripwireId VARCHAR(255),
-                BboxX INTEGER,
-                BboxY INTEGER,
-                BboxWidth INTEGER,
-                BboxHeight INTEGER
-            );
-
-            CREATE TABLE IF NOT EXISTS poisoned_detections (
-                id UUID PRIMARY KEY,
-                raw_payload TEXT NOT NULL,
-                exception_message TEXT NOT NULL,
-                quarantined_at TIMESTAMP NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS processed_events (
-                idempotency_key VARCHAR(255) PRIMARY KEY,
-                event_id VARCHAR(255) NOT NULL,
-                event_type VARCHAR(100) NOT NULL,
-                producer_id VARCHAR(100) NOT NULL,
-                produced_at TIMESTAMP NOT NULL,
-                processed_at TIMESTAMP NOT NULL DEFAULT NOW()
-            );
-
-            CREATE TABLE IF NOT EXISTS outbox_messages (
-                id UUID PRIMARY KEY,
-                envelope_json TEXT NOT NULL,
-                created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-                processed_at TIMESTAMP NULL,
-                retry_count INTEGER NOT NULL DEFAULT 0,
-                last_error TEXT NULL,
-                defer_count INTEGER NOT NULL DEFAULT 0,
-                deferred_at TIMESTAMP NULL,
-                defer_reason VARCHAR(20) NULL
-            );
-            """;
-        await cmd.ExecuteNonQueryAsync();
+        DbUpRunner.Run(_connectionString);
     }
 
     public async Task DisposeAsync()
@@ -113,7 +68,7 @@ public class PostgreSqlIntegrationTests : IAsyncLifetime
         await using var conn = new NpgsqlConnection(_connectionString);
         await conn.OpenAsync();
 
-        async Task InsertIdempotency(string key)
+        async Task InsertIdempotency(Guid key)
         {
             await using var cmd = conn.CreateCommand();
             cmd.CommandText = """
@@ -121,7 +76,7 @@ public class PostgreSqlIntegrationTests : IAsyncLifetime
                 VALUES (@k, @e, @t, @p, @ts)
                 ON CONFLICT (idempotency_key) DO NOTHING
                 """;
-            cmd.Parameters.AddWithValue("k", key);
+            cmd.Parameters.AddWithValue("k", NpgsqlTypes.NpgsqlDbType.Uuid, key);
             cmd.Parameters.AddWithValue("e", "evt-1");
             cmd.Parameters.AddWithValue("t", "test");
             cmd.Parameters.AddWithValue("p", "tester");
@@ -129,11 +84,13 @@ public class PostgreSqlIntegrationTests : IAsyncLifetime
             await cmd.ExecuteNonQueryAsync();
         }
 
-        await InsertIdempotency("dup-key-001");
-        await InsertIdempotency("dup-key-001");
+        var key = Guid.NewGuid();
+        await InsertIdempotency(key);
+        await InsertIdempotency(key);
 
         await using var countCmd = conn.CreateCommand();
-        countCmd.CommandText = "SELECT COUNT(*) FROM processed_events WHERE idempotency_key = 'dup-key-001'";
+        countCmd.CommandText = "SELECT COUNT(*) FROM processed_events WHERE idempotency_key = @k";
+        countCmd.Parameters.AddWithValue("k", NpgsqlTypes.NpgsqlDbType.Uuid, key);
         var count = Convert.ToInt32(await countCmd.ExecuteScalarAsync());
 
         Assert.Equal(1, count);

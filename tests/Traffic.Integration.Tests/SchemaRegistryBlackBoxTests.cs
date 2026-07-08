@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Moq;
+using Traffic.Database.Migrations;
 using Testcontainers.PostgreSql;
 using Traffic.Core.Clients;
 
@@ -43,19 +44,12 @@ public class SchemaRegistryBlackBoxTests : IAsyncLifetime
     [Fact]
     public async Task RegistryReachable_StartPostgresInstance_ClientWorks()
     {
-        // Arrange: start the schema_registry table (simulating the schema registry service)
+        DbUpRunner.Run(_postgres.GetConnectionString());
+
         await using var conn = new Npgsql.NpgsqlConnection(_postgres.GetConnectionString());
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            CREATE TABLE IF NOT EXISTS schema_registry (
-                id SERIAL PRIMARY KEY,
-                name VARCHAR(255) NOT NULL,
-                version INT NOT NULL,
-                schema_text TEXT NOT NULL,
-                created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-                UNIQUE(name, version)
-            );
             INSERT INTO schema_registry (name, version, schema_text) 
             VALUES ('VehicleDetection', 1, 'syntax = "proto3";')
             ON CONFLICT (name, version) DO NOTHING;

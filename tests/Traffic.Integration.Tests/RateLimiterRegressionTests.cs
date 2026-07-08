@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Npgsql;
+using Traffic.Database.Migrations;
 using Testcontainers.PostgreSql;
 using Traffic.Ingestion.Proxy;
 
@@ -22,23 +23,7 @@ public class RateLimiterRegressionTests : IAsyncLifetime
         await _postgres.StartAsync();
         _connectionString = _postgres.GetConnectionString();
 
-        await using var conn = new NpgsqlConnection(_connectionString);
-        await conn.OpenAsync();
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            CREATE TABLE IF NOT EXISTS outbox_messages (
-                id UUID PRIMARY KEY,
-                envelope_json TEXT NOT NULL,
-                created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-                processed_at TIMESTAMP NULL,
-                retry_count INTEGER NOT NULL DEFAULT 0,
-                last_error TEXT NULL,
-                defer_count INTEGER NOT NULL DEFAULT 0,
-                deferred_at TIMESTAMP NULL,
-                defer_reason VARCHAR(20) NULL
-            );
-            """;
-        await cmd.ExecuteNonQueryAsync();
+        DbUpRunner.Run(_connectionString);
     }
 
     public async Task DisposeAsync()
