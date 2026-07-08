@@ -54,7 +54,7 @@ public class TelemetryConsumerBlackBoxTests : IAsyncLifetime
         await _rabbit.StartAsync();
 
         _wiremock = new ContainerBuilder()
-            .WithImage("wiremock/wiremock:3")
+            .WithImage("wiremock/wiremock:3.13.2")
             .WithPortBinding(8080, assignRandomHostPort: true)
             .WithWaitStrategy(Wait.ForUnixContainer()
                 .UntilHttpRequestIsSucceeded(r => r.ForPath("/__admin/mappings")))
