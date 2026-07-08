@@ -76,22 +76,33 @@ namespace Traffic.Ingestion.Proxy.Services
         private async Task ProcessBatchAsync(CancellationToken ct)
         {
             await using var fetchCmd = _dataSource.CreateCommand(@"
-                SELECT id, envelope_json FROM outbox_messages
+                SELECT id, envelope_json, defer_count, defer_reason
+                FROM outbox_messages
                 WHERE processed_at IS NULL
+                  AND (
+                    defer_reason IS NULL
+                    OR deferred_at IS NULL
+                    OR (defer_reason = 'unreachable'  AND deferred_at < NOW() - INTERVAL '15 seconds')
+                    OR (defer_reason = 'incompatible' AND deferred_at < NOW() - INTERVAL '5 minutes')
+                  )
                 ORDER BY created_at ASC
                 LIMIT 10");
 
-            var rows = new List<(Guid Id, string Json)>();
+            var rows = new List<(Guid Id, string Json, int DeferCount, string? DeferReason)>();
 
             await using (var reader = await fetchCmd.ExecuteReaderAsync(ct))
             {
                 while (await reader.ReadAsync(ct))
                 {
-                    rows.Add((reader.GetGuid(0), reader.GetString(1)));
+                    rows.Add((
+                        reader.GetGuid(0),
+                        reader.GetString(1),
+                        reader.GetInt32(2),
+                        reader.IsDBNull(3) ? null : reader.GetString(3)));
                 }
             }
 
-            foreach (var (id, json) in rows)
+            foreach (var (id, json, deferCount, deferReason) in rows)
             {
                 if (ct.IsCancellationRequested) break;
 
@@ -104,13 +115,28 @@ namespace Traffic.Ingestion.Proxy.Services
 
                         if (result == SchemaCompatibilityResult.Unreachable)
                         {
-                            _logger.LogWarning("Schema Registry unreachable, skipping message {Id}", id);
+                            await using var deferCmd = _dataSource.CreateCommand(@"
+                                UPDATE outbox_messages
+                                SET defer_count = defer_count + 1, deferred_at = NOW(), defer_reason = 'unreachable'
+                                WHERE id = @id");
+                            deferCmd.Parameters.AddWithValue("@id", id);
+                            await deferCmd.ExecuteNonQueryAsync(ct);
                             continue;
                         }
 
                         if (result == SchemaCompatibilityResult.Incompatible)
                         {
-                            _logger.LogWarning("Schema {EventType} v{Version} not compatible, skipping publish for {Id}", envelope.EventType, envelope.SchemaVersion, id);
+                            if (deferReason != "incompatible")
+                                _logger.LogWarning(
+                                    "Schema {EventType} v{Version} not compatible for message {Id} — deferring for 5 min cooldown",
+                                    envelope.EventType, envelope.SchemaVersion, id);
+
+                            await using var deferCmd = _dataSource.CreateCommand(@"
+                                UPDATE outbox_messages
+                                SET defer_count = defer_count + 1, deferred_at = NOW(), defer_reason = 'incompatible'
+                                WHERE id = @id");
+                            deferCmd.Parameters.AddWithValue("@id", id);
+                            await deferCmd.ExecuteNonQueryAsync(ct);
                             continue;
                         }
 

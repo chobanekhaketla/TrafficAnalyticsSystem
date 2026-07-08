@@ -135,7 +135,8 @@ A .NET 9 event-driven platform for ingesting, processing, and visualizing vehicl
 | **CORS** | `AllowDashboard` policy for dashboard origins |
 | **Swagger** | `/swagger` UI in all environments |
 | **Outbox** | Writes `EventEnvelope` JSON to `outbox_messages` table; `OutboxRelayService` polls + publishes to RabbitMQ |
-| **Schema validation** | Before publishing to RabbitMQ, checks `SchemaVersion` vs. Schema Registry; skips incompatible messages |
+| **Deferral** | Schema Registry unreachable → 15s cooldown, deferred_at+defer_count updated per poll. Incompatible schema → 5 min cooldown, log once on first occurrence |
+| **Schema validation** | Before publishing to RabbitMQ, checks `SchemaVersion` vs. Schema Registry; defers incompatible/unreachable messages |
 | **Tracing** | OpenTelemetry with `AspNetCoreInstrumentation` + `ConsoleExporter` |
 | **Port** | `5000` |
 
@@ -253,7 +254,10 @@ CREATE TABLE outbox_messages (
     created_at TIMESTAMP NOT NULL DEFAULT NOW(),
     processed_at TIMESTAMP NULL,
     retry_count INTEGER NOT NULL DEFAULT 0,
-    last_error TEXT NULL
+    last_error TEXT NULL,
+    defer_count INTEGER NOT NULL DEFAULT 0,
+    deferred_at TIMESTAMP NULL,
+    defer_reason VARCHAR(20) NULL
 );
 
 -- schema_registry: known schema versions for runtime contract validation
@@ -371,6 +375,7 @@ Triggered on push/PR to `main`/`master`:
 | **Idempotency via DB** | `processed_events` with `ON CONFLICT DO NOTHING` ensures at-most-once processing without distributed locking |
 | **Retry + DLQ** | 3 retries with 30s TTL via RabbitMQ delayed retry queue; after exhaustion, message is dead-lettered and logged to `poisoned_detections` |
 | **Schema Registry** | Lightweight PostgreSQL-backed version tracking; proxy validates on publish, engine validates on consume; registered = compatible for v1 |
+| **Outbox deferral** | Messages deferred due to Unreachable registry get 15s per-row cooldown; Incompatible gets 5 min cooldown. `defer_count`/`deferred_at`/`defer_reason` columns track state on each row. The registry client's in-memory 15s cooldown and the SQL WHERE filter work together to avoid hammering either the registry or the database |
 | **Producer interchangeability** | Any producer (Simulator, YOLO inference, Raspberry Pi) emits identical `VehicleDetection` proto; the platform is producer-agnostic |
 | **Simulator scenarios** | Weighted random distributions with different vehicle mixes, confidence ranges, and bounding boxes per scenario; chaos injection every 5th message |
 | **Build once, deploy many** | Single `Dockerfile` with `ARG PROJECT_PATH` + `IConfiguration`/`IOptions<T>` env-var override |

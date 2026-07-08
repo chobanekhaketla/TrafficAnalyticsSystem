@@ -6,32 +6,106 @@ on:
   pull_request:
     branches: [main, master]
 
-jobs:
-  build-and-test:
-    runs-on: ubuntu-latest
+env:
+  DOTNET_VERSION: '9.0.x'
 
+jobs:
+  # Fast fail-fast compile check — no artifact output, downstream jobs rebuild.
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+      - run: dotnet restore
+      - run: dotnet build -c Release --no-restore
 
-      - name: Restore
-        run: dotnet restore
+  # Unit + component tests — no Docker required.
+  test-unit:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+      - run: dotnet test tests/Traffic.Core.Tests/Traffic.Core.Tests.csproj -c Release
+        name: Traffic.Core.Tests (20)
 
-      - name: Build
-        run: dotnet build --no-restore -c Release
+  # Testcontainer-based integration tests — needs Docker.
+  test-integration:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+      - run: dotnet test tests/Traffic.Integration.Tests/Traffic.Integration.Tests.csproj -c Release
+        name: Traffic.Integration.Tests (14 — PG, RabbitMQ)
+      - run: dotnet test tests/Traffic.Analytics.Engine.Tests/Traffic.Analytics.Engine.Tests.csproj -c Release
+        name: Traffic.Analytics.Engine.Tests (3 — PG, RabbitMQ, WireMock)
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-logs-integration
+          path: |
+            tests/**/TestResults/**/*.trx
+            tests/**/TestResults/**/*.log
 
-      - name: Unit tests
-        run: dotnet test tests/Traffic.Core.Tests/Traffic.Core.Tests.csproj --no-restore -c Release
-
-      - name: Docker build (all services)
-        run: docker compose build
-
-      - name: Docker Compose integration test
-        run: docker compose -f docker-compose.test.yml up --build --abort-on-container-exit
+  # Docker Compose end-to-end — builds all service images and runs the full stack via docker-compose.test.yml.
+  #
+  # Note on Dockerfile.test: it runs `dotnet test Traffic.Core.Tests` during the Docker build phase.
+  # Volumes (Docker socket) and extra_hosts are unavailable at build time, so Testcontainers-dependent
+  # tests (Integration.Tests, Engine.Tests) cannot execute there. They run in the test-integration job
+  # above, which is the canonical home for Testcontainers-based coverage.
+  e2e:
+    needs: [test-unit, test-integration]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Cache Docker layers
+        uses: actions/cache@v4
+        with:
+          path: /tmp/.buildx-cache
+          key: ${{ runner.os }}-buildx-${{ hashFiles('Dockerfile', 'docker-compose*.yml', '**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-buildx-
+      - run: docker compose build
+        name: Build all service images
+      - run: docker compose -f docker-compose.test.yml up --build --abort-on-container-exit
+        name: Run compose e2e tests
         env:
           POSTGRES_USER: admin
-          POSTGRES_PASSWORD: password
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           POSTGRES_DB: TrafficDb
+      - name: Collect container logs on failure
+        if: failure()
+        run: docker compose logs --tail=200

@@ -61,7 +61,10 @@ public class PostgreSqlIntegrationTests : IAsyncLifetime
                 created_at TIMESTAMP NOT NULL DEFAULT NOW(),
                 processed_at TIMESTAMP NULL,
                 retry_count INTEGER NOT NULL DEFAULT 0,
-                last_error TEXT NULL
+                last_error TEXT NULL,
+                defer_count INTEGER NOT NULL DEFAULT 0,
+                deferred_at TIMESTAMP NULL,
+                defer_reason VARCHAR(20) NULL
             );
             """;
         await cmd.ExecuteNonQueryAsync();
