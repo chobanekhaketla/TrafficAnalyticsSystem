@@ -49,7 +49,8 @@ public class TelemetryConsumerBlackBoxTests : IAsyncLifetime
         _rabbit = new ContainerBuilder()
             .WithImage("rabbitmq:3-management")
             .WithPortBinding(5672, assignRandomHostPort: true)
-            .WithWaitStrategy(Wait.ForUnixContainer().UntilPortIsAvailable(5672))
+            .WithWaitStrategy(Wait.ForUnixContainer()
+                .UntilPortIsAvailable(5672, w => w.WithTimeout(TimeSpan.FromSeconds(30))))
             .Build();
         await _rabbit.StartAsync();
 
@@ -57,7 +58,9 @@ public class TelemetryConsumerBlackBoxTests : IAsyncLifetime
             .WithImage("wiremock/wiremock:3.13.2")
             .WithPortBinding(8080, assignRandomHostPort: true)
             .WithWaitStrategy(Wait.ForUnixContainer()
-                .UntilHttpRequestIsSucceeded(r => r.ForPath("/__admin/mappings")))
+                .UntilHttpRequestIsSucceeded(
+                    r => r.ForPath("/__admin/health").ForPort(8080),
+                    w => w.WithTimeout(TimeSpan.FromSeconds(30))))
             .Build();
         await _wiremock.StartAsync();
 
