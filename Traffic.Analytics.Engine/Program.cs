@@ -22,11 +22,13 @@ builder.Services.AddOpenTelemetry()
 builder.Services.Configure<DatabaseOptions>(builder.Configuration.GetSection(DatabaseOptions.SectionName));
 builder.Services.Configure<RabbitMqOptions>(builder.Configuration.GetSection(RabbitMqOptions.SectionName));
 builder.Services.Configure<AnalyticsEngineOptions>(builder.Configuration.GetSection(AnalyticsEngineOptions.SectionName));
+builder.Services.Configure<RetryOptions>(builder.Configuration.GetSection(RetryOptions.SectionName));
 
 // Validate options on startup
 builder.Services.AddOptions<DatabaseOptions>().ValidateOnStart();
 builder.Services.AddOptions<RabbitMqOptions>().ValidateOnStart();
 builder.Services.AddOptions<AnalyticsEngineOptions>().ValidateOnStart();
+builder.Services.AddOptions<RetryOptions>().ValidateOnStart();
 
 // Read connection string from options (no hardcoded fallback)
 var dbOptions = builder.Configuration.GetSection(DatabaseOptions.SectionName).Get<DatabaseOptions>()!;
@@ -66,3 +68,5 @@ var logger = app.Services.GetRequiredService<ILogger<Program>>();
 logger.LogInformation("Analytics Engine started on port {Port}", engineOptions.HealthPort);
 
 await app.RunAsync();
+
+public partial class Program { }

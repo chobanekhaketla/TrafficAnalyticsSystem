@@ -73,3 +73,5 @@ logger.LogInformation("Dashboard started");
 app.Lifetime.ApplicationStopping.Register(() => logger.LogInformation("Dashboard shutting down gracefully..."));
 
 app.Run();
+
+public partial class Program { }
