@@ -108,7 +108,7 @@ namespace Traffic.Ingestion.Proxy.Services
 
                 try
                 {
-                    var envelope = JsonSerializer.Deserialize<EventEnvelope>(json);
+                    var envelope = JsonSerializer.Deserialize<EventEnvelope>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
                     if (envelope != null)
                     {
                         var result = await _schemaRegistry.IsSchemaCompatibleAsync(envelope.EventType, envelope.SchemaVersion, ct);
