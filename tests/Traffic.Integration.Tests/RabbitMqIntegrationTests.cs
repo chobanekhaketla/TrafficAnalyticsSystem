@@ -10,8 +10,13 @@ namespace Traffic.Integration.Tests;
 
 public class RabbitMqIntegrationTests : IAsyncLifetime
 {
+    private const string RmqUser = "test-user";
+    private const string RmqPass = "test-password";
+
     private readonly RabbitMqContainer _rabbitMq = new RabbitMqBuilder()
         .WithImage("rabbitmq:3-management")
+        .WithUsername(RmqUser)
+        .WithPassword(RmqPass)
         .Build();
 
     private IConnection _connection = null!;
@@ -21,7 +26,7 @@ public class RabbitMqIntegrationTests : IAsyncLifetime
     {
         await _rabbitMq.StartAsync();
 
-        var factory = new ConnectionFactory { HostName = _rabbitMq.Hostname, Port = _rabbitMq.GetMappedPublicPort(5672) };
+        var factory = new ConnectionFactory { HostName = _rabbitMq.Hostname, Port = _rabbitMq.GetMappedPublicPort(5672), UserName = RmqUser, Password = RmqPass };
         _connection = await factory.CreateConnectionAsync();
         _channel = await _connection.CreateChannelAsync();
 

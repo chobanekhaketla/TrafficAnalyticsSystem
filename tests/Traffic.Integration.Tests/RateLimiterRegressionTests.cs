@@ -1,7 +1,5 @@
 using System.Text;
 using System.Text.Json;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Extensions.Configuration;
 using Npgsql;
 using Testcontainers.PostgreSql;
 using Traffic.Ingestion.Proxy;
@@ -51,20 +49,13 @@ public class RateLimiterRegressionTests : IAsyncLifetime
     [Fact]
     public async Task AuthenticatedOverflow_IsWrittenToOutbox()
     {
-        var factory = new WebApplicationFactory<Program>()
-            .WithWebHostBuilder(builder =>
-            {
-                builder.ConfigureAppConfiguration((context, config) =>
-                {
-                    config.AddInMemoryCollection(new Dictionary<string, string?>
-                    {
-                        ["Database:ConnectionString"] = _connectionString,
-                        ["Auth:ApiKey"] = "test-api-key",
-                        ["SchemaRegistry:BaseUrl"] = "http://localhost:1",
-                        ["RabbitMQ:Host"] = "localhost",
-                    });
-                });
-            });
+        var factory = new TestWebApplicationFactory(new Dictionary<string, string?>
+        {
+            ["Database:ConnectionString"] = _connectionString,
+            ["Auth:ApiKey"] = "test-api-key",
+            ["SchemaRegistry:BaseUrl"] = "http://localhost:1",
+            ["RabbitMQ:Host"] = "localhost",
+        });
 
         var client = factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Api-Key", "test-api-key");
