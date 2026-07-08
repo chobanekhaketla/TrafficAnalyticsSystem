@@ -50,22 +50,22 @@ public class TelemetryService
             "SELECT CameraId FROM VehicleDetections GROUP BY CameraId ORDER BY COUNT(*) DESC LIMIT 1");
         var busiestCamera = (string?)await cmdCamera.ExecuteScalarAsync() ?? "None";
 
-        var vehicleCounts = new Dictionary<string, int>();
+        var sightingCountsByType = new Dictionary<string, int>();
         await using var cmdTypes = _dataSource.CreateCommand(
             "SELECT VehicleType, COUNT(*) FROM VehicleDetections GROUP BY VehicleType");
 
         await using var reader = await cmdTypes.ExecuteReaderAsync();
         while (await reader.ReadAsync())
         {
-            vehicleCounts.Add(reader.GetString(0), reader.GetInt32(1));
+            sightingCountsByType.Add(reader.GetString(0), reader.GetInt32(1));
         }
 
         return new DashboardViewModel
         {
             RecentDetections = await GetRecentDetectionsAsync(10),
-            TotalVehicles = total,
+            TotalDetections = total,
             BusiestCamera = busiestCamera,
-            VehicleTypeCounts = vehicleCounts
+            VehicleTypeCounts = sightingCountsByType
         };
     }
 }

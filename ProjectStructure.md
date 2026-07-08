@@ -376,6 +376,7 @@ Triggered on push/PR to `main`/`master`:
 | **Build once, deploy many** | Single `Dockerfile` with `ARG PROJECT_PATH` + `IConfiguration`/`IOptions<T>` env-var override |
 | **Fail-fast configuration** | `ValidateOnStart()` + explicit null checks on connection strings prevent silent misconfiguration |
 | **Graceful shutdown** | `CancellationToken` in `BackgroundService.ExecuteAsync`, `try/finally` for cleanup logging |
+| **Cross-camera detections** | Detections are per-camera sighting events, not deduplicated across cameras. A vehicle passing multiple tripwires produces multiple rows. Cross-camera vehicle re-identification (matching sightings to a single physical vehicle) is out of scope — it requires visual re-identification, not just timestamp/proximity heuristics, to do correctly, and was deliberately excluded to keep the platform's scope on ingestion/processing architecture rather than computer vision. |
 
 ---
 
