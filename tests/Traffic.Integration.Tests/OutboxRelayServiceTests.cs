@@ -57,7 +57,7 @@ public class OutboxRelayServiceTests : IAsyncLifetime
         return new OutboxRelayService(_dataSource, publisher.Object, registry, logger.Object);
     }
 
-    private async Task InsertRowAsync(Guid id, string reason, DateTime? deferredAt, int deferCount)
+    private async Task InsertRowAsync(Guid id, string? reason, DateTime? deferredAt, int deferCount)
     {
         await using var conn = await _dataSource.OpenConnectionAsync();
         await using var cmd = conn.CreateCommand();
