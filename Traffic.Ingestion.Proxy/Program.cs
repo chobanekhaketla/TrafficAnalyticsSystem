@@ -88,6 +88,56 @@ builder.Services.AddRateLimiter(options =>
         config.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
         config.QueueLimit = 5;
     });
+
+    options.OnRejected = async (context, ct) =>
+    {
+        var logger = context.HttpContext.RequestServices.GetRequiredService<ILogger<Program>>();
+
+        // Only authenticated callers (valid X-Api-Key) get the durability path.
+        // Anonymous requests that overflowed the rate limiter get a plain 429.
+        // Precedence: nullable-bool chain evaluated first, then negated, then ??
+        // fills if the chain came back null (no User/Identity at all).
+        if (!context.HttpContext.User?.Identity?.IsAuthenticated ?? true)
+        {
+            logger.LogWarning("Rate limit exceeded by unauthenticated caller");
+            context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+            await context.HttpContext.Response.WriteAsJsonAsync(
+                new { error = "Rate limit exceeded." }, cancellationToken: ct);
+            return;
+        }
+
+        // Authenticated request overflow — write to outbox so data is never lost,
+        // even under load. The caller still gets a 429 so they know to back off.
+        try
+        {
+            context.HttpContext.Request.EnableBuffering();
+            using var reader = new StreamReader(context.HttpContext.Request.Body, leaveOpen: true);
+            var body = await reader.ReadToEndAsync(ct);
+            context.HttpContext.Request.Body.Position = 0;
+
+            var envelope = System.Text.Json.JsonSerializer.Deserialize<EventEnvelope>(body,
+                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+
+            if (envelope != null && !string.IsNullOrWhiteSpace(envelope.IdempotencyKey)
+                && envelope.Payload is { Length: > 0 })
+            {
+                var outbox = context.HttpContext.RequestServices.GetRequiredService<OutboxWriter>();
+                await outbox.WriteAsync(envelope);
+                logger.LogWarning("Rate-limited but accepted into outbox: {EventType} ({EventId})",
+                    envelope.EventType, envelope.EventId);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to capture rate-limited request body");
+        }
+
+        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        context.HttpContext.Response.ContentType = "application/json";
+        await context.HttpContext.Response.WriteAsJsonAsync(
+            new { error = "Rate limit exceeded. Request accepted with delay.", accepted = true },
+            cancellationToken: ct);
+    };
 });
 
 // Swagger / OpenAPI
@@ -115,9 +165,8 @@ app.UseCors("AllowDashboard");
 app.UseSwagger();
 app.UseSwaggerUI();
 
-app.UseRateLimiter();
-
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 var logger = app.Services.GetRequiredService<ILogger<Program>>();

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Threading;
@@ -22,8 +21,6 @@ namespace Traffic.Ingestion.Proxy.Services
 
         private const int BaseDelayMs = 2000;
         private const int MaxDelayMs = 60000;
-        private static readonly TimeSpan SchemaCooldownPeriod = TimeSpan.FromSeconds(15);
-        private readonly ConcurrentDictionary<Guid, DateTime> _schemaCooldowns = new();
 
         public OutboxRelayService(NpgsqlDataSource dataSource, ITelemetryPublisher publisher, ISchemaRegistryClient schemaRegistry, ILogger<OutboxRelayService> logger)
         {
@@ -98,10 +95,6 @@ namespace Traffic.Ingestion.Proxy.Services
             {
                 if (ct.IsCancellationRequested) break;
 
-                // Skip rows in schema-registry cooldown to avoid retry storms
-                if (_schemaCooldowns.TryGetValue(id, out var cooldownUntil) && cooldownUntil > DateTime.UtcNow)
-                    continue;
-
                 try
                 {
                     var envelope = JsonSerializer.Deserialize<EventEnvelope>(json);
@@ -111,9 +104,7 @@ namespace Traffic.Ingestion.Proxy.Services
 
                         if (result == SchemaCompatibilityResult.Unreachable)
                         {
-                            _logger.LogWarning("Schema Registry unreachable, deferring message {Id} for 15s", id);
-                            _schemaCooldowns[id] = DateTime.UtcNow.Add(SchemaCooldownPeriod);
-                            SweepCooldowns();
+                            _logger.LogWarning("Schema Registry unreachable, skipping message {Id}", id);
                             continue;
                         }
 
@@ -147,18 +138,6 @@ namespace Traffic.Ingestion.Proxy.Services
                     {
                         _logger.LogError(innerEx, "Failed to update error status for message {Id}", id);
                     }
-                }
-            }
-        }
-        private void SweepCooldowns()
-        {
-            if (_schemaCooldowns.Count > 100)
-            {
-                var cutoff = DateTime.UtcNow.AddSeconds(-60);
-                foreach (var kvp in _schemaCooldowns)
-                {
-                    if (kvp.Value < cutoff)
-                        _schemaCooldowns.TryRemove(kvp.Key, out _);
                 }
             }
         }
