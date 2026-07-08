@@ -20,3 +20,10 @@ public class RabbitMqOptions
 
     public string Host { get; set; } = "rabbitmq";
 }
+
+public class RetryOptions
+{
+    public const string SectionName = "Retry";
+
+    public int RetryDelayTtlMs { get; set; } = 30000;
+}

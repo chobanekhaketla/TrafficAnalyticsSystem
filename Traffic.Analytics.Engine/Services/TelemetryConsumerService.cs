@@ -3,10 +3,12 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using NpgsqlTypes;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
+using Traffic.Analytics.Engine.Configuration;
 using Traffic.Core.Clients;
 using Traffic.Core.Messages;
 using Traffic.Core.Messaging;
@@ -22,17 +24,20 @@ public class TelemetryConsumerService : BackgroundService
     private readonly IConnectionFactory _connectionFactory;
     private readonly ISchemaRegistryClient _schemaRegistry;
     private readonly ILogger<TelemetryConsumerService> _logger;
+    private readonly int _retryTtlMs;
 
     public TelemetryConsumerService(
         NpgsqlDataSource dataSource,
         IConnectionFactory connectionFactory,
         ISchemaRegistryClient schemaRegistry,
-        ILogger<TelemetryConsumerService> logger)
+        ILogger<TelemetryConsumerService> logger,
+        IOptions<RetryOptions> retryOptions)
     {
         _dataSource = dataSource;
         _connectionFactory = connectionFactory;
         _schemaRegistry = schemaRegistry;
         _logger = logger;
+        _retryTtlMs = retryOptions.Value.RetryDelayTtlMs;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -70,7 +75,7 @@ public class TelemetryConsumerService : BackgroundService
 
         var retryQueueArguments = new Dictionary<string, object?>
         {
-            { "x-message-ttl", 30000 },
+            { "x-message-ttl", _retryTtlMs },
             { "x-dead-letter-exchange", Topology.MainExchange },
             { "x-dead-letter-routing-key", Topology.MainRoutingKey }
         };
