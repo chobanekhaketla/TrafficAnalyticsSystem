@@ -37,7 +37,12 @@ builder.Services.AddOptions<DatabaseOptions>().ValidateOnStart();
 builder.Services.AddOptions<AuthOptions>().ValidateOnStart();
 
 // Read connection string from options (no hardcoded fallback)
-var dbOptions = builder.Configuration.GetSection(DatabaseOptions.SectionName).Get<DatabaseOptions>()!;
+var dbOptions = builder.Configuration.GetSection(DatabaseOptions.SectionName).Get<DatabaseOptions>();
+if (dbOptions is null)
+{
+    throw new InvalidOperationException(
+        $"Database:ConnectionString configuration is required (section '{DatabaseOptions.SectionName}' not found or empty).");
+}
 var connectionString = dbOptions.ConnectionString;
 
 if (string.IsNullOrEmpty(connectionString))
