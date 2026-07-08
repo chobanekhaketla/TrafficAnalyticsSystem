@@ -35,6 +35,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Traffic.Core\Traffic.Core.csproj" />
     <ProjectReference Include="..\..\Traffic.Ingestion.Proxy\Traffic.Ingestion.Proxy.csproj" />
+    <ProjectReference Include="..\..\Traffic.Database.Migrations\Traffic.Database.Migrations.csproj" />
   </ItemGroup>
 
 </Project>

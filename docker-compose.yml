@@ -10,7 +10,6 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql
-      - ./db/init:/docker-entrypoint-initdb.d
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
       interval: 5s
@@ -29,7 +28,21 @@ services:
       timeout: 3s
       retries: 10
 
-  # 3. Simulator
+  # 3. Database Migrations (runs before any app service)
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        PROJECT_PATH: Traffic.Database.Migrations/Traffic.Database.Migrations.csproj
+    environment:
+      - Database__ConnectionString=Host=db;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};TrustServerCertificate=True
+    command: dotnet Traffic.Database.Migrations.dll --connection-string "Host=db;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};TrustServerCertificate=True"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # 4. Simulator
   simulator:
     build:
       context: .
@@ -46,7 +59,7 @@ services:
       rabbitmq:
         condition: service_healthy
 
-  # 4. Schema Registry
+  # 5. Schema Registry
   schema-registry:
     build:
       context: .
@@ -64,8 +77,10 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
-  # 5. Ingestor
+  # 6. Ingestor
   ingestor:
     build:
       context: .
@@ -87,8 +102,10 @@ services:
         condition: service_healthy
       schema-registry:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
-  # 6. Analytics Engine
+  # 7. Analytics Engine
   analytics-engine:
     build:
       context: .
@@ -112,8 +129,10 @@ services:
         condition: service_healthy
       schema-registry:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
-  # 7. Dashboard
+  # 8. Dashboard
   dashboard:
     build:
       context: .
@@ -134,6 +153,8 @@ services:
         condition: service_started
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   pgdata:

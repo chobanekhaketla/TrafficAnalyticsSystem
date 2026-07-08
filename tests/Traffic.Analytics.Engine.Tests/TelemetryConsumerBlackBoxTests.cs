@@ -16,6 +16,7 @@ using Traffic.Analytics.Engine.Services;
 using Traffic.Core.Clients;
 using Traffic.Core.Messaging;
 using Traffic.Core.Models;
+using Traffic.Database.Migrations;
 
 namespace Traffic.Analytics.Engine.Tests;
 
@@ -38,13 +39,7 @@ public class TelemetryConsumerBlackBoxTests : IAsyncLifetime
             .Build();
         await _postgres.StartAsync();
 
-        var schemaSql = await File.ReadAllTextAsync(
-            Path.Combine(AppContext.BaseDirectory, "../../../../../db/init/01-tables.sql"));
-        await using var pgInit = new NpgsqlConnection(_postgres.GetConnectionString());
-        await pgInit.OpenAsync();
-        await using var pgCmd = pgInit.CreateCommand();
-        pgCmd.CommandText = schemaSql;
-        await pgCmd.ExecuteNonQueryAsync();
+        DbUpRunner.Run(_postgres.GetConnectionString());
 
         _rabbit = new ContainerBuilder()
             .WithImage("rabbitmq:3-management")

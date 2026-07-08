@@ -66,6 +66,19 @@ jobs:
           key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
           restore-keys: |
             ${{ runner.os }}-nuget-
+      - name: Validate database migration
+        run: |
+          MIGRATION_PASSWORD=$(openssl rand -hex 24)
+          docker run -d --name pg-migrate-test \
+            -e POSTGRES_USER=admin \
+            -e POSTGRES_PASSWORD=${MIGRATION_PASSWORD} \
+            -e POSTGRES_DB=TrafficDb \
+            -p 5433:5432 postgres:latest
+          sleep 5
+          dotnet run --project Traffic.Database.Migrations/Traffic.Database.Migrations.csproj \
+            --connection-string "Host=localhost;Port=5433;Database=TrafficDb;Username=admin;Password=${MIGRATION_PASSWORD}"
+          docker stop pg-migrate-test
+          docker rm pg-migrate-test
       - run: dotnet test tests/Traffic.Integration.Tests/Traffic.Integration.Tests.csproj -c Release
         name: Traffic.Integration.Tests (14 — PG, RabbitMQ)
       - run: dotnet test tests/Traffic.Analytics.Engine.Tests/Traffic.Analytics.Engine.Tests.csproj -c Release
