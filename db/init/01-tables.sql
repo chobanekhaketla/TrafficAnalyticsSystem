@@ -1,4 +1,4 @@
--- VehicleDetections: main analytics table (inserted by Analytics Engine)
+-- VehicleDetections: per-camera detection events (inserted by Analytics Engine)
 -- Partitioning strategy (future): range-partition by month on Timestamp
 CREATE TABLE IF NOT EXISTS VehicleDetections (
     id BIGSERIAL PRIMARY KEY,

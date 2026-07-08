@@ -110,8 +110,14 @@ public class TelemetryConsumerService : BackgroundService
                     throw new JsonException("Invalid or missing EventEnvelope");
                 }
 
-                bool compatible = await _schemaRegistry.IsSchemaCompatibleAsync(envelope.EventType, envelope.SchemaVersion);
-                if (!compatible)
+                var compatibility = await _schemaRegistry.IsSchemaCompatibleAsync(envelope.EventType, envelope.SchemaVersion);
+                if (compatibility == SchemaCompatibilityResult.Unreachable)
+                {
+                    _logger.LogWarning("Schema Registry unreachable for {EventType} v{Version}, will retry", envelope.EventType, envelope.SchemaVersion);
+                    throw new InvalidOperationException($"Schema Registry unreachable for {envelope.EventType} v{envelope.SchemaVersion}");
+                }
+
+                if (compatibility == SchemaCompatibilityResult.Incompatible)
                 {
                     _logger.LogWarning("Schema {EventType} v{Version} not compatible, rejecting", envelope.EventType, envelope.SchemaVersion);
                     await mainChannel.BasicRejectAsync(deliveryTag: ea.DeliveryTag, requeue: false);

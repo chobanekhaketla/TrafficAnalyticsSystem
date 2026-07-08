@@ -47,6 +47,7 @@ var schemaRegistryUrl = builder.Configuration.GetValue<string>("SchemaRegistry:B
 builder.Services.AddHttpClient<Traffic.Core.Clients.ISchemaRegistryClient, Traffic.Core.Clients.SchemaRegistryClient>(client =>
 {
     client.BaseAddress = new Uri(schemaRegistryUrl);
+    client.Timeout = TimeSpan.FromSeconds(5);
 });
 
 builder.Services.AddSingleton(NpgsqlDataSource.Create(connectionString));

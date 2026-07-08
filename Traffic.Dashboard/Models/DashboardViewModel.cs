@@ -8,7 +8,7 @@ public class DashboardViewModel
     public IEnumerable<VehicleDetection> RecentDetections { get; set; } = new List<VehicleDetection>();
 
     // The metric cards data
-    public int TotalVehicles { get; set; }
+    public int TotalDetections { get; set; }
 
     public string BusiestCamera { get; set; } = "None";
 
