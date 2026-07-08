@@ -39,7 +39,7 @@ public class TelemetryConsumerBlackBoxTests : IAsyncLifetime
         await _postgres.StartAsync();
 
         var schemaSql = await File.ReadAllTextAsync(
-            Path.Combine(AppContext.BaseDirectory, "../../../db/init/01-tables.sql"));
+            Path.Combine(AppContext.BaseDirectory, "../../../../../db/init/01-tables.sql"));
         await using var pgInit = new NpgsqlConnection(_postgres.GetConnectionString());
         await pgInit.OpenAsync();
         await using var pgCmd = pgInit.CreateCommand();
