@@ -83,7 +83,9 @@ public class TelemetryConsumerService : BackgroundService
         await mainChannel.QueueDeclareAsync(queue: Topology.RetryQueue, durable: true, exclusive: false, autoDelete: false, arguments: retryQueueArguments, cancellationToken: ct);
         await mainChannel.QueueBindAsync(queue: Topology.RetryQueue, exchange: Topology.RetryExchange, routingKey: Topology.RetryRoutingKey, cancellationToken: ct);
 
+        await mainChannel.ExchangeDeclareAsync(exchange: Topology.MainExchange, type: ExchangeType.Direct, durable: true, cancellationToken: ct);
         await mainChannel.QueueDeclareAsync(queue: Topology.MainQueue, durable: true, exclusive: false, autoDelete: false, arguments: mainQueueArguments, cancellationToken: ct);
+        await mainChannel.QueueBindAsync(queue: Topology.MainQueue, exchange: Topology.MainExchange, routingKey: Topology.MainRoutingKey, cancellationToken: ct);
 
         await mainChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false, cancellationToken: ct);
     }
