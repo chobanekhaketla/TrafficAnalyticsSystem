@@ -27,4 +27,25 @@
     </div>
 </div>
 
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="card shadow-sm border-0 rounded-4">
+            <div class="card-body">
+                <h6 class="text-uppercase text-secondary mb-3">Detections by Source</h6>
+                @if (Model.SourceCounts.Count == 0)
+                {
+                    <span class="text-muted">No detections yet</span>
+                }
+                else
+                {
+                    @foreach (var source in Model.SourceCounts)
+                    {
+                        <span class="badge bg-light text-dark border me-2 mb-1">@source.Key: @source.Value</span>
+                    }
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
 <partial name="_DetectionTable" model="Model.RecentDetections" />

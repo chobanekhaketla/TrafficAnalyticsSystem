@@ -29,4 +29,30 @@ public class TopologyConstantsTests
     {
         Assert.NotEqual(Topology.MainExchange, Topology.RetryExchange);
     }
+
+    // Design guarantee: all 9 topology constants are pairwise-unique (C(9,2) = 36 combinations)
+    [Fact]
+    public void AllConstants_ArePairwiseUnique()
+    {
+        var constants = new[]
+        {
+            Topology.MainExchange,
+            Topology.MainQueue,
+            Topology.MainRoutingKey,
+            Topology.DlxExchange,
+            Topology.DlxQueue,
+            Topology.DlxRoutingKey,
+            Topology.RetryExchange,
+            Topology.RetryQueue,
+            Topology.RetryRoutingKey
+        };
+
+        for (int i = 0; i < constants.Length; i++)
+        {
+            for (int j = i + 1; j < constants.Length; j++)
+            {
+                Assert.NotEqual(constants[i], constants[j]);
+            }
+        }
+    }
 }

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -10,6 +11,11 @@ using Traffic.Analytics.Engine.Configuration;
 using Traffic.Analytics.Engine.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Baked-in defaults from the JSON file, then environment variables re-added
+// last so docker-compose overrides always win over the image's defaults.
+builder.Configuration.AddJsonFile("appsettings.Analytics.Engine.json", optional: true, reloadOnChange: false);
+builder.Configuration.AddEnvironmentVariables();
 
 // OpenTelemetry tracing
 builder.Services.AddOpenTelemetry()
@@ -31,7 +37,12 @@ builder.Services.AddOptions<AnalyticsEngineOptions>().ValidateOnStart();
 builder.Services.AddOptions<RetryOptions>().ValidateOnStart();
 
 // Read connection string from options (no hardcoded fallback)
-var dbOptions = builder.Configuration.GetSection(DatabaseOptions.SectionName).Get<DatabaseOptions>()!;
+var dbOptions = builder.Configuration.GetSection(DatabaseOptions.SectionName).Get<DatabaseOptions>();
+if (dbOptions is null)
+{
+    throw new InvalidOperationException(
+        $"Database:ConnectionString configuration is required (section '{DatabaseOptions.SectionName}' not found or empty).");
+}
 var connectionString = dbOptions.ConnectionString;
 
 if (string.IsNullOrEmpty(connectionString))

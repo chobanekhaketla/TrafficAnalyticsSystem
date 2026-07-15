@@ -22,6 +22,11 @@ namespace Traffic.Ingestion.Proxy.Services
         private const int BaseDelayMs = 2000;
         private const int MaxDelayMs = 60000;
 
+        // A row that fails this many times in a row (bad JSON, permanently broken
+        // envelope, etc.) is never going to succeed by retrying it again — stop
+        // polling it instead of hammering it forever every ~2s.
+        private const int MaxRetryCount = 5;
+
         public OutboxRelayService(NpgsqlDataSource dataSource, ITelemetryPublisher publisher, ISchemaRegistryClient schemaRegistry, ILogger<OutboxRelayService> logger)
         {
             _dataSource = dataSource;
@@ -76,9 +81,10 @@ namespace Traffic.Ingestion.Proxy.Services
         private async Task ProcessBatchAsync(CancellationToken ct)
         {
             await using var fetchCmd = _dataSource.CreateCommand(@"
-                SELECT id, envelope_json, defer_count, defer_reason
+                SELECT id, envelope_json, defer_count, defer_reason, retry_count
                 FROM outbox_messages
                 WHERE processed_at IS NULL
+                  AND retry_count < @maxRetryCount
                   AND (
                     defer_reason IS NULL
                     OR deferred_at IS NULL
@@ -87,8 +93,9 @@ namespace Traffic.Ingestion.Proxy.Services
                   )
                 ORDER BY created_at ASC
                 LIMIT 10");
+            fetchCmd.Parameters.AddWithValue("@maxRetryCount", MaxRetryCount);
 
-            var rows = new List<(Guid Id, string Json, int DeferCount, string? DeferReason)>();
+            var rows = new List<(Guid Id, string Json, int DeferCount, string? DeferReason, int RetryCount)>();
 
             await using (var reader = await fetchCmd.ExecuteReaderAsync(ct))
             {
@@ -98,11 +105,12 @@ namespace Traffic.Ingestion.Proxy.Services
                         reader.GetGuid(0),
                         reader.GetString(1),
                         reader.GetInt32(2),
-                        reader.IsDBNull(3) ? null : reader.GetString(3)));
+                        reader.IsDBNull(3) ? null : reader.GetString(3),
+                        reader.GetInt32(4)));
                 }
             }
 
-            foreach (var (id, json, deferCount, deferReason) in rows)
+            foreach (var (id, json, deferCount, deferReason, retryCount) in rows)
             {
                 if (ct.IsCancellationRequested) break;
 
@@ -159,6 +167,13 @@ namespace Traffic.Ingestion.Proxy.Services
                         errorCmd.Parameters.AddWithValue("@id", id);
                         errorCmd.Parameters.AddWithValue("@error", ex.Message);
                         await errorCmd.ExecuteNonQueryAsync(ct);
+
+                        if (retryCount + 1 >= MaxRetryCount)
+                        {
+                            _logger.LogError(
+                                "Outbox message {Id} failed {RetryCount} times, giving up — it will no longer be retried",
+                                id, retryCount + 1);
+                        }
                     }
                     catch (Exception innerEx)
                     {

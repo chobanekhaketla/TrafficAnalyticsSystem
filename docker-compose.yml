@@ -91,6 +91,7 @@ services:
       - RabbitMQ__Host=rabbitmq
       - Database__ConnectionString=Host=db;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};TrustServerCertificate=True
       - SchemaRegistry__BaseUrl=http://schema-registry:5092
+      - Auth__ApiKey=${AUTH_API_KEY:REDACTED_CREDENTIAL_1}
     command: dotnet Traffic.Ingestion.Proxy.dll
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
@@ -143,6 +144,8 @@ services:
       - Database__ConnectionString=Host=db;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};TrustServerCertificate=True
       - Auth__DashboardPassword=${DASHBOARD_PASSWORD:REDACTED_CREDENTIAL_0}
     command: dotnet Traffic.Dashboard.dll
+    ports:
+      - "8080:8080"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
       interval: 10s

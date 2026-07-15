@@ -19,7 +19,10 @@ namespace Traffic.Ingestion.Proxy.Services
 
         public RabbitMqTelemetryPublisher()
         {
-            _factory = new ConnectionFactory() { HostName = Environment.GetEnvironmentVariable("RABBITMQ_HOST") ?? "rabbitmq" };
+            var host = Environment.GetEnvironmentVariable("RABBITMQ_HOST") ?? "rabbitmq";
+            var portEnv = Environment.GetEnvironmentVariable("RABBITMQ_PORT");
+            var port = portEnv != null && int.TryParse(portEnv, out var p) ? p : 5672;
+            _factory = new ConnectionFactory { HostName = host, Port = port };
         }
 
         private async Task EnsureConnectedAsync()

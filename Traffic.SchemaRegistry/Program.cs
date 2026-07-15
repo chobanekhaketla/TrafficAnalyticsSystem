@@ -12,7 +12,12 @@ builder.Services.Configure<DatabaseOptions>(builder.Configuration.GetSection(Dat
 builder.Services.AddOptions<SchemaRegistryOptions>().ValidateOnStart();
 builder.Services.AddOptions<DatabaseOptions>().ValidateOnStart();
 
-var dbOptions = builder.Configuration.GetSection(DatabaseOptions.SectionName).Get<DatabaseOptions>()!;
+var dbOptions = builder.Configuration.GetSection(DatabaseOptions.SectionName).Get<DatabaseOptions>();
+if (dbOptions is null)
+{
+    throw new InvalidOperationException(
+        $"Database:ConnectionString configuration is required (section '{DatabaseOptions.SectionName}' not found or empty).");
+}
 var connectionString = dbOptions.ConnectionString;
 
 if (string.IsNullOrEmpty(connectionString))
@@ -32,7 +37,7 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     var repo = scope.ServiceProvider.GetRequiredService<SchemaRepository>();
-    await repo.TryRegisterAsync("VehicleDetection", 1, "protobuf: traffic.core.v1.VehicleDetection");
+    await repo.TryRegisterAsync("VehicleDetected.v1", 1, "protobuf: traffic.core.v1.VehicleDetection");
 }
 
 app.MapPost("/api/v1/schemas", async (RegisterSchemaRequest request, SchemaRepository repo) =>
@@ -70,3 +75,5 @@ var logger = app.Services.GetRequiredService<ILogger<Program>>();
 logger.LogInformation("Schema Registry online, listening on port {Port}", schemaOptions.Port);
 
 await app.RunAsync();
+
+public partial class Program { }
