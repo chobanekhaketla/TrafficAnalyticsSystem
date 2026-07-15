@@ -29,6 +29,7 @@ public class EnginePrimaryPathTests
             ["Database:ConnectionString"] = _fixture.PostgresConnectionString,
             ["SchemaRegistry:BaseUrl"] = "http://localhost:1",
             ["RabbitMQ:Host"] = "localhost",
+            ["RabbitMQ:Port"] = _fixture.RmqPort.ToString(),
             ["AnalyticsEngine:HealthPort"] = "0",
         });
         var client = factory.CreateClient();
@@ -47,6 +48,7 @@ public class EnginePrimaryPathTests
             ["Database:ConnectionString"] = _fixture.PostgresConnectionString,
             ["SchemaRegistry:BaseUrl"] = "http://localhost:1",
             ["RabbitMQ:Host"] = "localhost",
+            ["RabbitMQ:Port"] = _fixture.RmqPort.ToString(),
             ["AnalyticsEngine:HealthPort"] = "0",
         });
         var client = factory.CreateClient();
