@@ -12,7 +12,7 @@ using Traffic.Core.Messages;
 namespace Traffic.Analytics.Engine.Tests;
 
 [Collection("EngineCollection")]
-public class EnginePrimaryPathTests
+public class EnginePrimaryPathTests : IAsyncLifetime
 {
     private readonly EngineCollectionFixture _fixture;
 
@@ -20,6 +20,19 @@ public class EnginePrimaryPathTests
     {
         _fixture = fixture;
     }
+
+    public async Task InitializeAsync()
+    {
+        // Every sibling class in this collection resets RabbitMQ before its own tests
+        // run (durable queues carry over between classes, and each class may declare
+        // them with a different Retry:RetryDelayTtlMs). This class boots the real
+        // Program.cs — and therefore the real TelemetryConsumerService — so it must
+        // follow the same convention or it inherits whatever ttl a prior class left,
+        // triggering a PRECONDITION_FAILED queue redeclaration.
+        await _fixture.ResetRabbitMqAsync();
+    }
+
+    public Task DisposeAsync() => Task.CompletedTask;
 
     [Fact]
     public async Task HealthEndpoint_Returns200()
