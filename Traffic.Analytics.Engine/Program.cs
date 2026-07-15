@@ -64,7 +64,7 @@ builder.Services.AddHttpClient<Traffic.Core.Clients.ISchemaRegistryClient, Traff
 });
 
 builder.Services.AddSingleton(NpgsqlDataSource.Create(connectionString));
-builder.Services.AddSingleton<IConnectionFactory>(new ConnectionFactory { HostName = rabbitMqHost });
+builder.Services.AddSingleton<IConnectionFactory>(new ConnectionFactory { HostName = rabbitMqHost, Port = rabbitMqOptions.Port });
 builder.Services.AddHostedService<TelemetryConsumerService>();
 
 var engineOptions = builder.Configuration.GetSection(AnalyticsEngineOptions.SectionName).Get<AnalyticsEngineOptions>()!;
