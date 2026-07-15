@@ -6,8 +6,8 @@ public static class EnvelopeValidator
 {
     private const int MaxPayloadSizeBytes = 1_048_576; // 1 MB
 
-    private static readonly HashSet<string> KnownEventTypes =
-        ["VehicleDetected.v1"];
+    public static readonly IReadOnlySet<string> KnownEventTypes =
+        new HashSet<string>(["VehicleDetected.v1"]);
 
     public static (bool IsValid, string? Error) Validate(EventEnvelope envelope)
     {

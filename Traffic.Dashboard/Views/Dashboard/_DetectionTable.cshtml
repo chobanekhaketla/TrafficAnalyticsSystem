@@ -1,4 +1,4 @@
-﻿@model IEnumerable<Traffic.Core.Models.VehicleDetection>
+﻿@model IEnumerable<Traffic.Dashboard.Models.DetectionRow>
 
 <div class="card shadow-sm border-0 rounded-4">
     <div class="card-body p-0">
@@ -7,6 +7,7 @@
                 <tr>
                     <th class="ps-4">Timestamp</th>
                     <th>Camera</th>
+                    <th>Source</th>
                     <th>Vehicle</th>
                     <th class="pe-4">Confidence</th>
                 </tr>
@@ -17,6 +18,7 @@
                     <tr>
                         <td class="ps-4 text-secondary">@item.Timestamp.ToDateTime().ToLocalTime().ToString("HH:mm:ss")</td>
                         <td><span class="badge bg-light text-dark border">@item.CameraId</span></td>
+                        <td><span class="badge bg-secondary-subtle text-secondary-emphasis border">@item.ProducerId</span></td>
                         <td>
                             @{
                                 string badgeClass = item.VehicleType.ToString().ToLowerInvariant() == "truck" ? "bg-warning text-dark" : "bg-primary";

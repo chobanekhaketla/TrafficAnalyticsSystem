@@ -17,6 +17,13 @@ public static class EventSerializer
 
     public static EventEnvelope? Deserialize(string json)
     {
-        return JsonSerializer.Deserialize<EventEnvelope>(json, DefaultOptions);
+        try
+        {
+            return JsonSerializer.Deserialize<EventEnvelope>(json, DefaultOptions);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 }

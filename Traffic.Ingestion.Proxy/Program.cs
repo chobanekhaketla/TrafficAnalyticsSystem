@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -17,6 +18,11 @@ using Traffic.Ingestion.Proxy.Configuration;
 using Traffic.Ingestion.Proxy.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Baked-in defaults (Logging, AllowedHosts only) from the JSON file, then
+// environment variables re-added last so docker-compose overrides always win.
+builder.Configuration.AddJsonFile("appsettings.Ingestion.Proxy.json", optional: true, reloadOnChange: false);
+builder.Configuration.AddEnvironmentVariables();
 
 // OpenTelemetry tracing
 builder.Services.AddOpenTelemetry()

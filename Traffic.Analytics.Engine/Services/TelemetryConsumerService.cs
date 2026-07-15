@@ -73,18 +73,22 @@ public class TelemetryConsumerService : BackgroundService
 
         await mainChannel.ExchangeDeclareAsync(exchange: Topology.RetryExchange, type: ExchangeType.Direct, durable: true, cancellationToken: ct);
 
+        // IMPORTANT: MainExchange must be declared before RetryQueue because RetryQueue's
+        // x-dead-letter-exchange references MainExchange. RabbitMQ rejects the queue argument
+        // if the referenced exchange does not exist at declaration time.
+        await mainChannel.ExchangeDeclareAsync(exchange: Topology.MainExchange, type: ExchangeType.Direct, durable: true, cancellationToken: ct);
+        await mainChannel.QueueDeclareAsync(queue: Topology.MainQueue, durable: true, exclusive: false, autoDelete: false, arguments: mainQueueArguments, cancellationToken: ct);
+        await mainChannel.QueueBindAsync(queue: Topology.MainQueue, exchange: Topology.MainExchange, routingKey: Topology.MainRoutingKey, cancellationToken: ct);
+
         var retryQueueArguments = new Dictionary<string, object?>
         {
-            { "x-message-ttl", _retryTtlMs },
+            { "x-message-ttl", (long)_retryTtlMs },
             { "x-dead-letter-exchange", Topology.MainExchange },
             { "x-dead-letter-routing-key", Topology.MainRoutingKey }
         };
 
         await mainChannel.QueueDeclareAsync(queue: Topology.RetryQueue, durable: true, exclusive: false, autoDelete: false, arguments: retryQueueArguments, cancellationToken: ct);
         await mainChannel.QueueBindAsync(queue: Topology.RetryQueue, exchange: Topology.RetryExchange, routingKey: Topology.RetryRoutingKey, cancellationToken: ct);
-
-        await mainChannel.ExchangeDeclareAsync(exchange: Topology.MainExchange, type: ExchangeType.Direct, durable: true, cancellationToken: ct);
-        await mainChannel.QueueDeclareAsync(queue: Topology.MainQueue, durable: true, exclusive: false, autoDelete: false, arguments: mainQueueArguments, cancellationToken: ct);
         await mainChannel.QueueBindAsync(queue: Topology.MainQueue, exchange: Topology.MainExchange, routingKey: Topology.MainRoutingKey, cancellationToken: ct);
 
         await mainChannel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false, cancellationToken: ct);
@@ -149,14 +153,22 @@ public class TelemetryConsumerService : BackgroundService
 
                 if (string.IsNullOrWhiteSpace(detection.CameraId) || string.IsNullOrWhiteSpace(detection.EventId))
                 {
-                    throw new JsonException("Schema integration mismatch: Missing structural domain keys (CameraId or EventId).");
+                    throw new JsonException("Domain validation failed: missing required field (CameraId or EventId).");
                 }
 
-                await SaveDetectionToDatabaseAsync(detection);
+                await SaveDetectionToDatabaseAsync(detection, envelope.ProducerId);
 
                 _logger.LogInformation("STORED - Cam: {CameraId} | Type: {VehicleType}", detection.CameraId, detection.VehicleType.ToString().ToUpperInvariant());
 
                 await mainChannel.BasicAckAsync(deliveryTag: ea.DeliveryTag, multiple: false);
+            }
+            catch (JsonException ex)
+            {
+                // Permanently malformed message (bad envelope, bad protobuf, failed domain
+                // validation) — the payload never changes, so retrying can never succeed.
+                // Reject straight to the DLQ instead of cycling through the retry queue.
+                _logger.LogError(ex, "Poison message, sending directly to DLQ: {Message}", ex.Message);
+                await mainChannel.BasicRejectAsync(deliveryTag: ea.DeliveryTag, requeue: false);
             }
             catch (Exception ex)
             {
@@ -177,13 +189,20 @@ public class TelemetryConsumerService : BackgroundService
 
                     await mainChannel.BasicAckAsync(deliveryTag: ea.DeliveryTag, multiple: false);
 
+                    var retryHeaders = new Dictionary<string, object?>
+                    {
+                        { "x-retry-count", retryCount + 1 }
+                    };
+
+                    if (ea.BasicProperties.Headers?.TryGetValue("traceparent", out var tp) == true)
+                    {
+                        retryHeaders["traceparent"] = tp;
+                    }
+
                     var retryProps = new BasicProperties
                     {
                         Persistent = true,
-                        Headers = new Dictionary<string, object?>
-                        {
-                            { "x-retry-count", retryCount + 1 }
-                        }
+                        Headers = retryHeaders
                     };
 
                     await mainChannel.BasicPublishAsync(
@@ -246,13 +265,13 @@ public class TelemetryConsumerService : BackgroundService
         _ = dlqChannel.BasicConsumeAsync(queue: Topology.DlxQueue, autoAck: false, consumer: dlqConsumer, cancellationToken: stoppingToken);
     }
 
-    private async Task SaveDetectionToDatabaseAsync(VehicleDetection detection)
+    private async Task SaveDetectionToDatabaseAsync(VehicleDetection detection, string producerId)
     {
         const string insertSql = @"
-            INSERT INTO VehicleDetections 
-            (EventId, CameraId, Timestamp, VehicleType, Confidence, TripwireId, BboxX, BboxY, BboxWidth, BboxHeight) 
-            VALUES 
-            (@EventId, @CameraId, @Timestamp, @VehicleType, @Confidence, @TripwireId, @BboxX, @BboxY, @BboxWidth, @BboxHeight);";
+            INSERT INTO VehicleDetections
+            (EventId, CameraId, Timestamp, VehicleType, Confidence, TripwireId, BboxX, BboxY, BboxWidth, BboxHeight, ProducerId)
+            VALUES
+            (@EventId, @CameraId, @Timestamp, @VehicleType, @Confidence, @TripwireId, @BboxX, @BboxY, @BboxWidth, @BboxHeight, @ProducerId);";
 
         await using var command = _dataSource.CreateCommand(insertSql);
 
@@ -266,6 +285,7 @@ public class TelemetryConsumerService : BackgroundService
         command.Parameters.AddWithValue("@BboxY", detection.BoundingBox.Y);
         command.Parameters.AddWithValue("@BboxWidth", detection.BoundingBox.Width);
         command.Parameters.AddWithValue("@BboxHeight", detection.BoundingBox.Height);
+        command.Parameters.AddWithValue("@ProducerId", string.IsNullOrWhiteSpace(producerId) ? "unknown" : producerId);
 
         await command.ExecuteNonQueryAsync();
     }

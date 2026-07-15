@@ -1,7 +1,5 @@
 using System.Text;
 using System.Text.Json;
-using DotNet.Testcontainers.Builders;
-using DotNet.Testcontainers.Containers;
 using Google.Protobuf;
 using Google.Protobuf.WellKnownTypes;
 using Microsoft.Extensions.Configuration;
@@ -10,58 +8,31 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using RabbitMQ.Client;
-using Testcontainers.PostgreSql;
 using Traffic.Analytics.Engine.Configuration;
 using Traffic.Analytics.Engine.Services;
+using Traffic.Analytics.Engine.Tests.Fixtures;
 using Traffic.Core.Clients;
 using Traffic.Core.Messaging;
 using Traffic.Core.Models;
-using Traffic.Database.Migrations;
 
 namespace Traffic.Analytics.Engine.Tests;
 
+[Collection("EngineCollection")]
 public class TelemetryConsumerBlackBoxTests : IAsyncLifetime
 {
-    private PostgreSqlContainer _postgres = null!;
-    private IContainer _rabbit = null!;
-    private IContainer _wiremock = null!;
+    private readonly EngineCollectionFixture _fixture;
     private IHost _consumerHost = null!;
 
-    private readonly HttpClient _httpClient = new();
+    public TelemetryConsumerBlackBoxTests(EngineCollectionFixture fixture)
+    {
+        _fixture = fixture;
+    }
 
     public async Task InitializeAsync()
     {
-        _postgres = new PostgreSqlBuilder()
-            .WithImage("postgres:16-alpine")
-            .WithDatabase("TrafficDb")
-            .WithUsername("admin")
-            .WithPassword("password")
-            .Build();
-        await _postgres.StartAsync();
-
-        DbUpRunner.Run(_postgres.GetConnectionString());
-
-        _rabbit = new ContainerBuilder()
-            .WithImage("rabbitmq:3-management")
-            .WithPortBinding(5672, assignRandomHostPort: true)
-            .WithWaitStrategy(Wait.ForUnixContainer()
-                .UntilPortIsAvailable(5672, w => w.WithTimeout(TimeSpan.FromSeconds(30))))
-            .Build();
-        await _rabbit.StartAsync();
-
-        _wiremock = new ContainerBuilder()
-            .WithImage("wiremock/wiremock:3.13.2")
-            .WithPortBinding(8080, assignRandomHostPort: true)
-            .WithWaitStrategy(Wait.ForUnixContainer()
-                .UntilHttpRequestIsSucceeded(
-                    r => r.ForPath("/__admin/health").ForPort(8080),
-                    w => w.WithTimeout(TimeSpan.FromSeconds(30))))
-            .Build();
-        await _wiremock.StartAsync();
-
-        var wiremockPort = _wiremock.GetMappedPublicPort(8080);
-        var wiremockUrl = $"http://localhost:{wiremockPort}";
-        var rmqPort = _rabbit.GetMappedPublicPort(5672);
+        await _fixture.ResetRabbitMqAsync();
+        await _fixture.ResetPostgresAsync();
+        await _fixture.SetWireMockStubAsync(200, compatible: true);
 
         _consumerHost = Host.CreateDefaultBuilder()
             .ConfigureAppConfiguration((ctx, config) =>
@@ -69,23 +40,19 @@ public class TelemetryConsumerBlackBoxTests : IAsyncLifetime
                 config.Sources.Clear();
                 config.AddInMemoryCollection(new Dictionary<string, string?>
                 {
-                    ["Database:ConnectionString"] = _postgres.GetConnectionString(),
+                    ["Database:ConnectionString"] = _fixture.PostgresConnectionString,
                     ["RabbitMQ:Host"] = "localhost",
-                    ["SchemaRegistry:BaseUrl"] = wiremockUrl,
+                    ["SchemaRegistry:BaseUrl"] = _fixture.WiremockUrl,
                     ["Retry:RetryDelayTtlMs"] = "2000",
                     ["AnalyticsEngine:HealthPort"] = "0",
                 });
             })
             .ConfigureServices((ctx, services) =>
             {
-                services.Configure<DatabaseOptions>(
-                    ctx.Configuration.GetSection(DatabaseOptions.SectionName));
-                services.Configure<RabbitMqOptions>(
-                    ctx.Configuration.GetSection(RabbitMqOptions.SectionName));
-                services.Configure<AnalyticsEngineOptions>(
-                    ctx.Configuration.GetSection(AnalyticsEngineOptions.SectionName));
-                services.Configure<RetryOptions>(
-                    ctx.Configuration.GetSection(RetryOptions.SectionName));
+                services.Configure<DatabaseOptions>(ctx.Configuration.GetSection(DatabaseOptions.SectionName));
+                services.Configure<RabbitMqOptions>(ctx.Configuration.GetSection(RabbitMqOptions.SectionName));
+                services.Configure<AnalyticsEngineOptions>(ctx.Configuration.GetSection(AnalyticsEngineOptions.SectionName));
+                services.Configure<RetryOptions>(ctx.Configuration.GetSection(RetryOptions.SectionName));
 
                 var connectionString = ctx.Configuration.GetValue<string>("Database:ConnectionString")!;
                 var schemaUrl = ctx.Configuration.GetValue<string>("SchemaRegistry:BaseUrl")!;
@@ -98,7 +65,7 @@ public class TelemetryConsumerBlackBoxTests : IAsyncLifetime
 
                 services.AddSingleton(NpgsqlDataSource.Create(connectionString));
                 services.AddSingleton<IConnectionFactory>(
-                    new ConnectionFactory { HostName = "localhost", Port = rmqPort });
+                    new ConnectionFactory { HostName = "localhost", Port = _fixture.RmqPort });
                 services.AddHostedService<TelemetryConsumerService>();
             })
             .ConfigureLogging(logging => logging.ClearProviders())
@@ -115,63 +82,12 @@ public class TelemetryConsumerBlackBoxTests : IAsyncLifetime
             await _consumerHost.StopAsync(TimeSpan.FromSeconds(5));
             _consumerHost.Dispose();
         }
-        _httpClient.Dispose();
-        if (_wiremock != null) await _wiremock.DisposeAsync();
-        if (_rabbit != null) await _rabbit.DisposeAsync();
-        if (_postgres != null) await _postgres.DisposeAsync();
-    }
-
-    private async Task SetWireMockStub(int statusCode, bool? compatible = null)
-    {
-        var wiremockUrl = $"http://localhost:{_wiremock.GetMappedPublicPort(8080)}";
-        await _httpClient.DeleteAsync($"{wiremockUrl}/__admin/mappings");
-
-        object mapping;
-        if (statusCode == 200 && compatible.HasValue)
-        {
-            mapping = new
-            {
-                request = new
-                {
-                    method = "GET",
-                    urlPattern = "/api/v1/schemas/.+/versions/.+/compatibility"
-                },
-                response = new
-                {
-                    status = 200,
-                    jsonBody = new { name = "test-schema", version = 1, compatible = compatible.Value },
-                    headers = new { ContentType = "application/json" }
-                }
-            };
-        }
-        else
-        {
-            mapping = new
-            {
-                request = new
-                {
-                    method = "GET",
-                    urlPattern = "/api/v1/schemas/.+/versions/.+/compatibility"
-                },
-                response = new
-                {
-                    status = statusCode
-                }
-            };
-        }
-
-        var json = JsonSerializer.Serialize(mapping);
-        var response = await _httpClient.PostAsync(
-            $"{wiremockUrl}/__admin/mappings",
-            new StringContent(json, Encoding.UTF8, "application/json"));
-        response.EnsureSuccessStatusCode();
     }
 
     private async Task<string> PublishTestMessageAsync()
     {
         var envelopeJson = CreateTestEnvelopeJson(out var eventId);
-        var rmqPort = _rabbit.GetMappedPublicPort(5672);
-        var factory = new ConnectionFactory { HostName = "localhost", Port = rmqPort };
+        var factory = new ConnectionFactory { HostName = "localhost", Port = _fixture.RmqPort };
         await using var conn = await factory.CreateConnectionAsync();
         await using var channel = await conn.CreateChannelAsync();
 
@@ -220,7 +136,7 @@ public class TelemetryConsumerBlackBoxTests : IAsyncLifetime
 
     private async Task<bool> WaitForTableRowAsync(string sql, int timeoutMs = 30000)
     {
-        await using var conn = new NpgsqlConnection(_postgres.GetConnectionString());
+        await using var conn = new NpgsqlConnection(_fixture.PostgresConnectionString);
         await conn.OpenAsync();
 
         var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
@@ -238,7 +154,7 @@ public class TelemetryConsumerBlackBoxTests : IAsyncLifetime
     [Fact]
     public async Task CompatibleSchema_StoresDetectionInDatabase()
     {
-        await SetWireMockStub(200, compatible: true);
+        await _fixture.SetWireMockStubAsync(200, compatible: true);
         var eventId = await PublishTestMessageAsync();
 
         var found = await WaitForTableRowAsync(
@@ -249,9 +165,29 @@ public class TelemetryConsumerBlackBoxTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task CompatibleSchema_PersistsProducerId()
+    {
+        await _fixture.SetWireMockStubAsync(200, compatible: true);
+        var eventId = await PublishTestMessageAsync();
+
+        var found = await WaitForTableRowAsync(
+            $"SELECT COUNT(*) FROM vehicledetections WHERE eventid = '{eventId}'",
+            timeoutMs: 15000);
+        Assert.True(found, $"Expected row in VehicleDetections for EventId={eventId}");
+
+        await using var conn = new NpgsqlConnection(_fixture.PostgresConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"SELECT producerid FROM vehicledetections WHERE eventid = '{eventId}'";
+        var producerId = (string?)await cmd.ExecuteScalarAsync();
+
+        Assert.Equal("b5-test-producer", producerId);
+    }
+
+    [Fact]
     public async Task IncompatibleSchema_SendsToPoisonedDetections()
     {
-        await SetWireMockStub(200, compatible: false);
+        await _fixture.SetWireMockStubAsync(200, compatible: false);
         await PublishTestMessageAsync();
 
         var found = await WaitForTableRowAsync(
@@ -264,7 +200,7 @@ public class TelemetryConsumerBlackBoxTests : IAsyncLifetime
     [Fact]
     public async Task UnreachableSchemaRegistry_ExhaustsRetries_SendsToPoisonedDetections()
     {
-        await SetWireMockStub(503);
+        await _fixture.SetWireMockStubAsync(503);
         await PublishTestMessageAsync();
 
         var found = await WaitForTableRowAsync(

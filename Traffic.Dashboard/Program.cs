@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -11,6 +12,11 @@ using Traffic.Dashboard.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Baked-in defaults (Logging, AllowedHosts only) from the JSON file, then
+// environment variables re-added last so docker-compose overrides always win.
+builder.Configuration.AddJsonFile("appsettings.Dashboard.json", optional: true, reloadOnChange: false);
+builder.Configuration.AddEnvironmentVariables();
+
 // Add configuration binding with validation
 builder.Services.Configure<DashboardOptions>(builder.Configuration.GetSection(DashboardOptions.SectionName));
 builder.Services.Configure<DatabaseOptions>(builder.Configuration.GetSection(DatabaseOptions.SectionName));
@@ -19,7 +25,12 @@ builder.Services.Configure<AuthOptions>(builder.Configuration.GetSection(AuthOpt
 builder.Services.AddOptions<DatabaseOptions>().ValidateOnStart();
 builder.Services.AddOptions<AuthOptions>().ValidateOnStart();
 
-var dbOptions = builder.Configuration.GetSection(DatabaseOptions.SectionName).Get<DatabaseOptions>()!;
+var dbOptions = builder.Configuration.GetSection(DatabaseOptions.SectionName).Get<DatabaseOptions>();
+if (dbOptions is null)
+{
+    throw new InvalidOperationException(
+        $"Database:ConnectionString configuration is required (section '{DatabaseOptions.SectionName}' not found or empty).");
+}
 var connectionString = dbOptions.ConnectionString;
 
 if (string.IsNullOrEmpty(connectionString))

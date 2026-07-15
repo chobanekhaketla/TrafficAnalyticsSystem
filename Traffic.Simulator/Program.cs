@@ -27,7 +27,10 @@ var host = Host.CreateDefaultBuilder(args)
     })
     .ConfigureAppConfiguration(builder =>
     {
+        // Baked-in defaults from the JSON file, then environment variables re-added
+        // last so docker-compose overrides always win over the image's defaults.
         builder.AddJsonFile("appsettings.Simulator.json", optional: true, reloadOnChange: false);
+        builder.AddEnvironmentVariables();
     })
     .ConfigureLogging(logging =>
     {

@@ -36,6 +36,15 @@
     <ProjectReference Include="..\..\Traffic.Core\Traffic.Core.csproj" />
     <ProjectReference Include="..\..\Traffic.Ingestion.Proxy\Traffic.Ingestion.Proxy.csproj" />
     <ProjectReference Include="..\..\Traffic.Database.Migrations\Traffic.Database.Migrations.csproj" />
+    <ProjectReference Include="..\..\Traffic.Analytics.Engine\Traffic.Analytics.Engine.csproj">
+      <Aliases>engine</Aliases>
+    </ProjectReference>
+    <ProjectReference Include="..\..\Traffic.Dashboard\Traffic.Dashboard.csproj">
+      <Aliases>dashboard</Aliases>
+    </ProjectReference>
+    <ProjectReference Include="..\..\Traffic.SchemaRegistry\Traffic.SchemaRegistry.csproj">
+      <Aliases>schemaregistry</Aliases>
+    </ProjectReference>
   </ItemGroup>
 
 </Project>

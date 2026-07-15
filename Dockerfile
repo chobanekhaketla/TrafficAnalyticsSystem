@@ -25,6 +25,8 @@ WORKDIR /app
 COPY --from=build /app/publish .
 USER app
 
-HEALTHCHECK CMD curl -f http://localhost:5000/health || exit 1
+# No blanket HEALTHCHECK here — not every service built from this image serves
+# HTTP (simulator, migrate are background workers). Services that expose an
+# HTTP health endpoint declare their own healthcheck in docker-compose.yml.
 
 # The CMD or ENTRYPOINT will be provided by docker-compose

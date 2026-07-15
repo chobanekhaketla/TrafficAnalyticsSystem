@@ -47,7 +47,9 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-nuget-
       - run: dotnet test tests/Traffic.Core.Tests/Traffic.Core.Tests.csproj -c Release
-        name: Traffic.Core.Tests (20)
+        name: Traffic.Core.Tests (44)
+      - run: dotnet test tests/Traffic.Simulator.Tests/Traffic.Simulator.Tests.csproj -c Release
+        name: Traffic.Simulator.Tests (13)
 
   # Testcontainer-based integration tests — needs Docker.
   test-integration:
@@ -79,9 +81,11 @@ jobs:
           docker stop pg-migrate-test
           docker rm pg-migrate-test
       - run: dotnet test tests/Traffic.Integration.Tests/Traffic.Integration.Tests.csproj -c Release
-        name: Traffic.Integration.Tests (14 — PG, RabbitMQ)
+        name: Traffic.Integration.Tests (50 — PG, RabbitMQ)
       - run: dotnet test tests/Traffic.Analytics.Engine.Tests/Traffic.Analytics.Engine.Tests.csproj -c Release
-        name: Traffic.Analytics.Engine.Tests (3 — PG, RabbitMQ, WireMock)
+        name: Traffic.Analytics.Engine.Tests (17 — PG, RabbitMQ, WireMock)
+      - run: dotnet test tests/Traffic.Dashboard.Tests/Traffic.Dashboard.Tests.csproj -c Release
+        name: Traffic.Dashboard.Tests (5 — PG)
       - uses: actions/upload-artifact@v6
         if: failure()
         with:

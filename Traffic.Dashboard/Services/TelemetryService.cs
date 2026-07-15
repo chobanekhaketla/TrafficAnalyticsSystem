@@ -17,28 +17,42 @@ public class TelemetryService
         _logger = logger;
     }
 
-    public async Task<List<VehicleDetection>> GetRecentDetectionsAsync(int limit)
+    public async Task<List<DetectionRow>> GetRecentDetectionsAsync(int limit)
     {
-        var list = new List<VehicleDetection>();
+        var list = new List<DetectionRow>();
         await using var cmd = _dataSource.CreateCommand(
-            "SELECT EventId, CameraId, VehicleType, Confidence, Timestamp FROM VehicleDetections ORDER BY Timestamp DESC LIMIT @limit");
+            "SELECT CameraId, VehicleType, Confidence, Timestamp, ProducerId FROM VehicleDetections ORDER BY Timestamp DESC LIMIT @limit");
 
         cmd.Parameters.AddWithValue("limit", limit);
 
         await using var reader = await cmd.ExecuteReaderAsync();
         while (await reader.ReadAsync())
         {
-            list.Add(new VehicleDetection
+            list.Add(new DetectionRow
             {
-                EventId = reader.GetString(0),
-                CameraId = reader.GetString(1),
-                VehicleType = System.Enum.Parse<VehicleType>(reader.GetString(2)),
-                Confidence = reader.GetDouble(3),
+                CameraId = reader.GetString(0),
+                VehicleType = System.Enum.Parse<VehicleType>(reader.GetString(1)),
+                Confidence = reader.GetDouble(2),
                 Timestamp = Timestamp.FromDateTime(
-                    DateTime.SpecifyKind(reader.GetDateTime(4), DateTimeKind.Utc))
+                    DateTime.SpecifyKind(reader.GetDateTime(3), DateTimeKind.Utc)),
+                ProducerId = reader.GetString(4)
             });
         }
         return list;
+    }
+
+    public async Task<Dictionary<string, int>> GetDetectionCountsBySourceAsync()
+    {
+        var counts = new Dictionary<string, int>();
+        await using var cmd = _dataSource.CreateCommand(
+            "SELECT ProducerId, COUNT(*) FROM VehicleDetections GROUP BY ProducerId ORDER BY COUNT(*) DESC");
+
+        await using var reader = await cmd.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            counts.Add(reader.GetString(0), (int)reader.GetInt64(1));
+        }
+        return counts;
     }
 
     public async Task<DashboardViewModel> GetDashboardStatsAsync()
@@ -65,7 +79,8 @@ public class TelemetryService
             RecentDetections = await GetRecentDetectionsAsync(10),
             TotalDetections = total,
             BusiestCamera = busiestCamera,
-            VehicleTypeCounts = sightingCountsByType
+            VehicleTypeCounts = sightingCountsByType,
+            SourceCounts = await GetDetectionCountsBySourceAsync()
         };
     }
 }
