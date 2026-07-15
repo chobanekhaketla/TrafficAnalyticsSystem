@@ -189,7 +189,12 @@ public class PipelineIntegrationTests : IntegrationTestBase
             cmd.Parameters.AddWithValue("@eventId", eventId);
             var count = Convert.ToInt32(await cmd.ExecuteScalarAsync());
             return count > 0;
-        }, $"Expected VehicleDetection row for EventId={eventId}");
+        }, $"Expected VehicleDetection row for EventId={eventId}",
+        // This traverses HTTP -> outbox -> OutboxRelayService's ~2s poll -> RabbitMQ ->
+        // Engine consumer -> DB write. The 15s default is tight under contended CI
+        // runners running this as part of the full 50-test suite; give it more headroom
+        // than a lone/local run needs.
+        timeout: TimeSpan.FromSeconds(30));
 
         proxyFactory.Dispose();
         await StopEngineHostAsync(engineHost);
