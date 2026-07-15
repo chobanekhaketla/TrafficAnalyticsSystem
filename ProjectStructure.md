@@ -102,11 +102,15 @@ Postgres → Dashboard) over the course of this session. In rough chronological 
 | 14 | Dead/misleading config files | `appsettings.Ingestion.Proxy.json` and `appsettings.Dashboard.json` were never loaded (same root cause as #6) — harmless only by coincidence, since every baked-in value happened to match the C# class defaults. Dashboard's file also had a **wrong** hardcoded `TrafficDb` connection string | Wired both up via `AddJsonFile` + `AddEnvironmentVariables` (env-vars-win pattern from fix #7); trimmed both files to only `Logging`/`AllowedHosts` — everything else (`Database`, `RabbitMQ`, `Auth`, `IngestionProxy:BaseUrl`) must come from the environment |
 | 15 | Outbox relay retried permanently-broken rows forever, every ~2s, with no ceiling | `OutboxRelayService.ProcessBatchAsync`'s `SELECT` had no upper bound on `retry_count` | Added `MaxRetryCount = 5` and `AND retry_count < @maxRetryCount` to the `SELECT`, plus a clear "giving up" log line when a row crosses the threshold |
 | 16 | No way to tell which source produced a detection, or verify a new source is working | `EventEnvelope.ProducerId` already existed end-to-end but was discarded before `VehicleDetections` was written — only `processed_events` (dedup only) retained it | New migration `0002_add_producer_id_to_vehicle_detections.sql`; wired `envelope.ProducerId` through `SaveDetectionToDatabaseAsync`; Dashboard now shows a per-source breakdown card + a Source badge per row (`Traffic.Dashboard/Models/DetectionRow.cs`, `TelemetryService.GetDetectionCountsBySourceAsync`); verified live by POSTing a synthetic `"test-new-source"` detection directly and confirming it landed distinctly (`SELECT ProducerId, COUNT(*) ... GROUP BY ProducerId`) without disturbing existing data |
+| 17 | `EnginePrimaryPathTests` crashed the test host in CI only (`ObjectDisposedException` on `TestServer`) | Analytics Engine's `RabbitMqOptions` had **no `Port` property at all** — its `ConnectionFactory` always fell back to RabbitMQ.Client's hardcoded default (`5672`). The test fixture's RabbitMQ Testcontainer binds to a random host port, so the real background `TelemetryConsumerService` (started because this test boots the real `Program.cs` via `WebApplicationFactory`) failed to connect; the unhandled exception in the `BackgroundService` triggered .NET's default `BackgroundServiceExceptionBehavior.StopHost`, tearing down the host mid-request. Passed locally only by coincidence (a real broker left listening on host port 5672 from an earlier `docker compose up` session) | Added `RabbitMqOptions.Port` (default `5672`, zero behavior change for docker-compose), wired it into `Program.cs`'s `ConnectionFactory`, had the test pass `RabbitMQ:Port = _fixture.RmqPort` |
+| 18 | Same two tests then failed with `500` instead of crashing | Fixing #17 let the connection succeed far enough to reach queue declaration — exposing that `EnginePrimaryPathTests` was the *only* class in its shared xUnit collection that never reset RabbitMQ's durable queues before running. Every sibling class declares the retry queue with a different `Retry:RetryDelayTtlMs` (100/2000/5000ms) and calls `_fixture.ResetRabbitMqAsync()` first; this class used the un-overridden default (30000ms) and never reset, so it inherited whatever ttl a prior class left — RabbitMQ rejects redeclaring a durable queue with different arguments (`PRECONDITION_FAILED`), crashing the background service again | Implemented `IAsyncLifetime` on `EnginePrimaryPathTests`, calling `_fixture.ResetRabbitMqAsync()` in `InitializeAsync()`, matching every sibling class's existing pattern |
+| 19 | `FullPipeline_HappyPath` occasionally timed out in CI (never locally in isolation) | Its `AsyncAssert.WaitAsync` used the 15s default, too tight for its actual path (HTTP → outbox → `OutboxRelayService`'s ~2s poll → RabbitMQ → Engine consumer → DB write) under GitHub Actions' more constrained, shared 2-vCPU runner | Widened this one assertion's timeout to 30s |
 
 All 129 tests pass (`Traffic.Core.Tests` 44, `Traffic.Dashboard.Tests` 5,
 `Traffic.Simulator.Tests` 13, `Traffic.Analytics.Engine.Tests` 17,
-`Traffic.Integration.Tests` 50). Full `docker compose up --build` verified live:
-all containers healthy, real detections flowing into `VehicleDetections`, poison
+`Traffic.Integration.Tests` 50), **both locally and in GitHub Actions CI** — confirmed
+green end-to-end after fixes #17-19 above. Full `docker compose up --build` verified
+live: all containers healthy, real detections flowing into `VehicleDetections`, poison
 messages correctly landing in `poisoned_detections`, a synthetic new source
 correctly tagged and visible on the Dashboard.
 
@@ -259,9 +263,9 @@ contract.
 | `tests/Traffic.Analytics.Engine.Tests` | xUnit | 17 | Black-box (Postgres+RabbitMQ+WireMock): happy path, DLQ, retry classification, idempotency, ProducerId round-trip |
 | `tests/Traffic.Integration.Tests` | xUnit | 50 | Full multi-hop pipeline, config validation, CORS, crash recovery, outbox relay, schema registry |
 
-All 129 currently pass. `FullPipeline_HappyPath` in `Traffic.Integration.Tests` is
-occasionally flaky **only** when run as part of the full 50-test suite (Docker/Testcontainers
-resource contention) — it passes reliably in isolation and is not a code issue.
+All 129 currently pass, locally and in CI. `FullPipeline_HappyPath` in
+`Traffic.Integration.Tests` used to occasionally time out under CI's more resource-constrained
+runner (fix #19 above widened its assertion timeout from 15s to 30s to account for this).
 
 ---
 
@@ -367,7 +371,7 @@ Container env vars use `__` (double underscore) as the section-key separator (e.
 |----------------|---------|----------------|
 | `IngestionProxy:BaseUrl` | Simulator | Target URL for the Ingestion Proxy (default: `http://ingestor:5000`) |
 | `Auth` | Simulator, Proxy, Dashboard | `ApiKey` (shared secret, all producers), `DashboardPassword` |
-| `RabbitMQ` | Proxy, Engine | `Host`, `QueueName` |
+| `RabbitMQ` | Proxy, Engine | `Host`, `QueueName` (Proxy); `Host`, `Port` (Engine — default `5672`, only ever overridden by tests pointing at a Testcontainers-mapped random port) |
 | `Database` | Proxy, Engine, Dashboard, SchemaRegistry | `ConnectionString` — required, fails fast if missing/empty |
 | `AnalyticsEngine` | Engine | `HealthPort` (default: `5091`) |
 | `Retry` | Engine | `RetryDelayTtlMs` (default: `30000`) |
@@ -422,18 +426,21 @@ recreate everything from scratch on the next `up`.
 
 ### CI Pipeline (`.github/workflows/ci.yml`)
 
-Triggered on push/PR to `main`/`master`:
+Triggered on push/PR to `main`/`master`. Three jobs: `build` → (`test-unit`,
+`test-integration` in parallel) → `e2e`. **Confirmed fully green** after the fixes in
+this document's table (#17-19 specifically were CI-only failures, invisible locally).
 
-1. `actions/checkout@v7`
-2. `actions/setup-dotnet@v5` (.NET 9.0.x)
-3. `dotnet restore`
-4. `dotnet build --no-restore -c Release`
-5. `dotnet test tests/Traffic.Core.Tests` (unit tests)
-6. **Validate database migration** — starts a PG container, runs `Traffic.Database.Migrations` against it, verifies exit code 0
-7. `dotnet test tests/Traffic.Integration.Tests`
-8. `dotnet test tests/Traffic.Analytics.Engine.Tests`
-9. `docker compose build` (build all service images)
-10. `docker compose -f docker-compose.test.yml up --build --abort-on-container-exit` (e2e test)
+- **`build`**: `actions/checkout@v7`, `actions/setup-dotnet@v5` (.NET 9.0.x),
+  `dotnet restore`, `dotnet build --no-restore -c Release`.
+- **`test-unit`** (no Docker required): `Traffic.Core.Tests` (44), `Traffic.Simulator.Tests`
+  (13).
+- **`test-integration`** (needs Docker): validates the DB migration against a throwaway
+  PG container first, then `Traffic.Integration.Tests` (50), `Traffic.Analytics.Engine.Tests`
+  (17), `Traffic.Dashboard.Tests` (5) — in that order; a failure in an earlier step
+  stops the job before later ones run, which is why a `Traffic.Integration.Tests`
+  flake could mask an unrelated `Traffic.Analytics.Engine.Tests` result in the same run.
+- **`e2e`**: `docker compose build` (all service images), then
+  `docker compose -f docker-compose.test.yml up --build --abort-on-container-exit`.
 
 ---
 
@@ -494,6 +501,7 @@ or visually, via the Dashboard's "Detections by Source" card.
 | **Build once, deploy many** | Single `Dockerfile` with `ARG PROJECT_PATH` + `IConfiguration`/`IOptions<T>` env-var override; no per-service Dockerfile drift |
 | **Fail-fast configuration** | `ValidateOnStart()` + explicit null checks on connection strings prevent silent misconfiguration |
 | **Graceful shutdown** | `CancellationToken` in `BackgroundService.ExecuteAsync`, `try/finally` for cleanup logging |
+| **Test classes sharing a durable-resource fixture must all reset it themselves** | RabbitMQ queues declared by `TelemetryConsumerService` are durable and persist for the whole `EngineCollectionFixture` container lifetime; different test classes in the same xUnit collection use different `Retry:RetryDelayTtlMs` values. One class (`EnginePrimaryPathTests`) skipped the `_fixture.ResetRabbitMqAsync()` convention every sibling class follows, which was invisible until an unrelated fix (RabbitMQ port config) let its connection actually succeed far enough to hit the resulting `PRECONDITION_FAILED` — CI-only, unreproducible locally by design of the bug, not by bad luck |
 | **Cross-camera detections** | Detections are per-camera sighting events, not deduplicated across cameras. Cross-camera vehicle re-identification is out of scope — it requires visual re-identification, not timestamp/proximity heuristics, and was deliberately excluded to keep scope on ingestion/processing architecture |
 
 ---
@@ -550,7 +558,7 @@ TrafficAnalyticsSystem/
 │   ├── Services/
 │   │   └── TelemetryConsumerService.cs   # Split catch: permanent → DLQ, transient → retry
 │   ├── Configuration/
-│   │   └── AnalyticsEngineOptions.cs
+│   │   └── AnalyticsEngineOptions.cs # RabbitMqOptions gained a Port property (CI fix)
 │   ├── appsettings.Analytics.Engine.json # Trimmed: HealthPort/Retry/Logging only
 │   └── Program.cs
 ├── Traffic.Dashboard/                # Web UI

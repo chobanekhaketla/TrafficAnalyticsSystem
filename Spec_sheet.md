@@ -165,20 +165,25 @@ model later is a one-file change, not a rewrite.
 
 ### 3.1 `pubspec.yaml` dependencies
 
+Versions below were current on pub.dev as of 2026-07 — re-check with
+`flutter pub add <package>` at implementation time rather than trusting these pins
+indefinitely, since Flutter packages move fast:
+
 ```yaml
 dependencies:
   flutter:
     sdk: flutter
-  camera: ^0.11.0                        # camera stream access
-  google_mlkit_object_detection: ^0.14.0 # on-device inference, supports custom TFLite models
-  protobuf: ^3.1.0                       # runtime support for generated .proto classes
-  http: ^1.2.0                           # REST calls to the ingestion endpoint
-  uuid: ^4.4.0                           # eventId / idempotencyKey / correlationId generation
-  shared_preferences: ^2.2.0             # persist producerId, cameraId, API key, base URL
-  connectivity_plus: ^6.0.0              # detect offline state for local retry queue (§5)
+  camera: ^0.12.0                        # camera stream access
+  google_mlkit_object_detection: ^0.16.0 # on-device inference, supports custom TFLite models
+  protobuf: ^6.0.0                       # runtime support for generated .proto classes
+  http: ^1.6.0                           # REST calls to the ingestion endpoint
+  uuid: ^4.6.0                           # eventId / idempotencyKey / correlationId generation
+  shared_preferences: ^2.5.5             # persist producerId, cameraId, API key, base URL
+  connectivity_plus: ^7.3.0              # detect offline state for local retry queue (§5)
 
 dev_dependencies:
-  protoc_plugin: any                     # generates lib/generated/*.pb.dart from contracts.proto
+  protoc_plugin: ^25.0.0                 # generates lib/generated/*.pb.dart from contracts.proto
+                                          # (requires protobuf ^6.0.0 at runtime, matched above)
 ```
 
 ### 3.2 Protobuf codegen — do not hand-write the binary encoding
