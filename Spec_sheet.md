@@ -2,16 +2,25 @@
 
 ## Goal
 
-Build a Flutter boilerplate app that runs vehicle detection **on-device** using Google
-ML Kit (no inference happens server-side — the phone does the detection, then reports
-structured results to the existing backend), and reports detections to
-`Traffic.Ingestion.Proxy` using the exact same wire contract the Simulator already
-uses. Done correctly, this app is just another `ProducerId` in the system — no backend
-changes are required to accept it.
+Build a Flutter boilerplate app that runs vehicle detection **on-device** using a
+YOLOv8n TFLite model via the `ultralytics_yolo` package (no inference happens
+server-side — the phone does the detection, then reports structured results to the
+existing backend), and reports detections to `Traffic.Ingestion.Proxy` — specifically,
+`POST /api/v1/telemetry` on that service, see §1.1/§1.5 — using the exact same wire
+contract the Simulator already uses. Done correctly, this app is just another
+`ProducerId` in the system — no backend changes are required to accept it.
 
-This is a **boilerplate**: camera capture, inference wiring, and the networking
-contract are fully specified below. The actual trained detection model is not — see
-"ML Kit Model Requirements" for why, and what to do about it.
+This is a **manual-capture** app, not a continuous-monitoring one: the user watches
+the live camera preview themselves, and taps a capture button when they see a
+vehicle — like taking a photo, except instead of saving an image, that single frame
+runs through on-device inference and each detection in the result is sent as one
+event. This matters for how the wire contract is used: a manual tap is already one
+discrete sighting by construction, matching how the backend's data model treats one
+`VehicleDetections` row as one discrete sighting event (the Simulator behaves the
+same way — one event per simulated sighting, not a continuous stream).
+
+This is a **boilerplate**: camera capture, the manual capture flow, inference wiring,
+and the networking contract are fully specified below.
 
 ---
 
@@ -137,27 +146,71 @@ By default in `docker-compose.yml`, `ingestor` (the service this app talks to) i
 
 ---
 
-## 2. ML Kit Model Requirements — read before wiring up inference
+## 2. On-device inference: YOLOv8n via `ultralytics_yolo`
 
-Google ML Kit's **base Object Detection & Tracking API**
-(`google_mlkit_object_detection` with no custom model) only classifies into 5 coarse
-categories (`Fashion good`, `Food good`, `Home good`, `Place`, `Plant`) — it does
-**not** distinguish car/truck/motorcycle/bus, and its localization-only mode gives
-bounding boxes with no vehicle-specific label at all.
+This app runs `yolov8n.tflite` through the official **`ultralytics_yolo`** Flutter
+plugin (published by Ultralytics themselves — verified publisher on pub.dev, actively
+maintained), not a raw TFLite interpreter and not Google ML Kit.
 
-To populate `VehicleType` correctly, this app needs a **custom TFLite object-detection
-model** (trained on classes matching `VEHICLE_TYPE_CAR` / `_TRUCK` / `_MOTORCYCLE` /
-`_BUS`) loaded via ML Kit's custom-model support
-(`LocalModel`/`CustomObjectDetectorOptions` in `google_mlkit_object_detection`). This
-is standard — e.g. a MobileNet-SSD or YOLO-tiny model fine-tuned on a vehicle subset of
-COCO or Open Images, converted to `.tflite`, bundled as a Flutter asset.
+Two reasons this is the right choice over the alternatives:
 
-**Sourcing/training that model is out of scope for this boilerplate.** For the
-boilerplate to run and produce real traffic on the pipeline immediately, wire up
-`InferenceService` (§3.4) against a placeholder/stub model or a small pretrained
-vehicle-detection `.tflite` file, with a single well-isolated seam
-(`InferenceService.detectVehicles(CameraImage)`) so swapping in a properly trained
-model later is a one-file change, not a rewrite.
+- **vs. raw `tflite_flutter`**: YOLO's exported output is a dense grid of anchor
+  predictions (for the standard 80-class export at 640×640: a `[1, 84, 8400]` tensor —
+  4 box coords + 80 class scores per anchor) that needs manual preprocessing, decode,
+  and non-max suppression (NMS) to turn into actual detections. `ultralytics_yolo`
+  does all of that internally — preprocessing, decode, NMS, and quantization scaling
+  for `int8` models — so this boilerplate doesn't need to hand-roll any of it.
+- **vs. Google ML Kit's custom-model support** (`CustomObjectDetectorOptions`): ML
+  Kit's wrapper assumes a single-shot-detector output shape — "here are N regions,
+  each already labeled" — which doesn't match YOLO's dense-grid output at all, so it
+  fights the model instead of helping.
+
+### 2.1 What the package gives you
+
+`ultralytics_yolo` loads a custom bundled `.tflite` asset directly (no cloud
+model-download step needed). This boilerplate uses its **`YOLO`** class — single-image
+inference: call it against one captured photo, get back a list of detections (class,
+confidence, bounding box) already decoded and NMS'd internally. Since this app runs
+inference only on a manually-captured frame (§3.4), not a continuous camera stream,
+`YOLO` is the whole API surface needed — there's no ongoing capture loop for a
+streaming-oriented API to own.
+
+This is the verified, confirmed API surface (checked against the package's GitHub
+release notes and example code, not guessed):
+
+```dart
+final yolo = YOLO(modelPath: 'assets/yolov8n.tflite', task: YOLOTask.detect);
+await yolo.loadModel();
+final results = await yolo.predict(imageFile); // imageFile: File, from the manual capture
+```
+
+`predict()` will auto-call `loadModel()` if it hasn't run yet, but explicit loading
+first remains the documented pattern. **What's not yet verified**: the exact field
+names on each object in `results` (confidence/box/class-label — is it `.confidence`,
+`.boundingBox`, `.className`, something else?). Confirm this against
+`example/lib/main.dart` or the `YOLOResult`/`Detection` model in the package source
+before writing the parsing code in §3.4 — don't guess field names and treat them as
+fact.
+
+### 2.2 Class mapping: model output → `VehicleType`
+
+Whatever class labels the model reports (COCO string labels like `"car"`, or numeric
+indices if metadata isn't embedded), you still need to map them onto this backend's
+`VehicleType` enum — see §3.4 for the mapping table and its caveat about custom-trained
+class sets.
+
+### 2.3 Model quality note
+
+`yolov8n` (nano) is the smallest/fastest variant in the YOLOv8 family, tuned for
+on-device/edge use — reasonable choice for a phone. Stock COCO-trained weights give
+you general car/truck/bus/motorcycle detection out of the box; if precision on your
+specific camera angles/lighting/vehicle mix matters, fine-tuning on your own footage
+will do more for accuracy than switching model architecture. That's separate work
+from this boilerplate.
+
+If `ultralytics_yolo` ever doesn't fit — a task it doesn't support, a codec issue on a
+specific device — raw `tflite_flutter` is the fallback, at the cost of hand-rolling
+the preprocess/decode/NMS pipeline yourself.
 
 ---
 
@@ -174,7 +227,7 @@ dependencies:
   flutter:
     sdk: flutter
   camera: ^0.12.0                        # camera stream access
-  google_mlkit_object_detection: ^0.16.0 # on-device inference, supports custom TFLite models
+  ultralytics_yolo: ^0.6.10              # YOLOv8 inference: preprocess/decode/NMS handled internally
   protobuf: ^6.0.0                       # runtime support for generated .proto classes
   http: ^1.6.0                           # REST calls to the ingestion endpoint
   uuid: ^4.6.0                           # eventId / idempotencyKey / correlationId generation
@@ -185,6 +238,10 @@ dev_dependencies:
   protoc_plugin: ^25.0.0                 # generates lib/generated/*.pb.dart from contracts.proto
                                           # (requires protobuf ^6.0.0 at runtime, matched above)
 ```
+
+Place `yolov8n.tflite` under `assets/` and register it in `pubspec.yaml`'s `flutter:
+assets:` section — `ultralytics_yolo` loads it via a local asset path (§2.1), not a
+network fetch, so it ships inside the app bundle.
 
 ### 3.2 Protobuf codegen — do not hand-write the binary encoding
 
@@ -218,63 +275,91 @@ lib/
 ├── models/
 │   └── event_envelope.dart         # EventEnvelope Dart class + toJson()
 ├── services/
-│   ├── camera_service.dart         # camera stream lifecycle (camera package)
-│   ├── inference_service.dart      # ML Kit wrapper: CameraImage -> List<VehicleDetection>
+│   ├── camera_service.dart         # camera preview lifecycle (camera package)
+│   ├── inference_service.dart      # ultralytics_yolo wrapper: File -> List<VehicleDetection>
 │   ├── telemetry_client.dart       # builds envelope, POSTs, handles 202/429/4xx
 │   └── outbox_queue.dart           # optional local retry buffer, see §5
 └── ui/
-    ├── camera_preview_screen.dart  # live preview + bounding box overlay
+    ├── camera_preview_screen.dart  # live preview + shutter-style capture button; on tap,
+    │                                # captures a frame and hands it to InferenceService.
+    │                                # Bounding-box results rendered via a CustomPainter,
+    │                                # kept decoupled from detection logic (display only)
     └── settings_screen.dart        # edit base URL / API key / cameraId
 ```
 
-### 3.4 `InferenceService` — the seam between ML Kit and the wire contract
+### 3.4 `InferenceService` — the seam between YOLOv8n and the wire contract
+
+This runs once per manual capture (§3.3's camera preview screen calls this after the
+user taps the shutter button), not on a continuous stream — so there's no throttling
+or frame-skipping logic needed here at all.
+
+Everything below is real, working code **except** `_toRawDetection`, which is the one
+genuinely unverified piece: `predict()`'s call signature is confirmed (§2.1), but the
+field names on each object it returns (confidence/label/box) are not. That
+uncertainty is deliberately isolated to one small function instead of scattered
+through fabricated field-access calls throughout — confirm the real field names
+against `example/lib/main.dart` or the `YOLOResult`/`Detection` model in the
+`ultralytics_yolo` package source before filling it in.
 
 ```dart
 class InferenceService {
-  final ObjectDetector _detector; // configured with a custom TFLite model, see §2
+  late final YOLO _yolo;
+
+  static const double confThreshold = 0.5;
+
+  // Standard COCO class labels for vehicle classes. Replace this map entirely if you
+  // fine-tuned on a custom class set instead of stock COCO weights.
+  static const Map<String, VehicleType> _classMap = {
+    'car': VehicleType.VEHICLE_TYPE_CAR,
+    'motorcycle': VehicleType.VEHICLE_TYPE_MOTORCYCLE,
+    'bus': VehicleType.VEHICLE_TYPE_BUS,
+    'truck': VehicleType.VEHICLE_TYPE_TRUCK,
+  };
+
+  Future<void> loadModel() async {
+    _yolo = YOLO(modelPath: 'assets/yolov8n.tflite', task: YOLOTask.detect);
+    await _yolo.loadModel();
+  }
 
   Future<List<VehicleDetection>> detectVehicles(
-    InputImage image, {
+    File capturedImage, {
     required String cameraId,
   }) async {
-    final objects = await _detector.processImage(image);
+    final results = await _yolo.predict(capturedImage); // verified call, see §2.1
     final now = Timestamp.fromDateTime(DateTime.now().toUtc());
 
-    return objects
-        .where((o) => o.labels.isNotEmpty && o.labels.first.confidence >= 0.5)
-        .map((o) {
-      final box = o.boundingBox; // ML Kit gives pixel-space Rect
-      return VehicleDetection()
-        ..eventId = const Uuid().v4()
-        ..cameraId = cameraId
-        ..timestamp = now
-        ..vehicleType = _mapLabelToVehicleType(o.labels.first.text)
-        ..confidence = o.labels.first.confidence
-        ..boundingBox = (BoundingBox()
-          ..x = box.left.round()
-          ..y = box.top.round()
-          ..width = box.width.round()
-          ..height = box.height.round())
-        ..tripwireId = '';
-    }).toList();
+    return results
+        .map(_toRawDetection) // the one unverified seam, see note above
+        .where((d) => d.confidence >= confThreshold && _classMap.containsKey(d.label))
+        .map((d) => VehicleDetection()
+          ..eventId = const Uuid().v4()
+          ..cameraId = cameraId
+          ..timestamp = now
+          ..vehicleType = _classMap[d.label]!
+          ..confidence = d.confidence
+          ..boundingBox = (BoundingBox()
+            ..x = d.x.round()
+            ..y = d.y.round()
+            ..width = d.width.round()
+            ..height = d.height.round())
+          ..tripwireId = '')
+        .toList();
   }
 
-  VehicleType _mapLabelToVehicleType(String label) {
-    switch (label.toLowerCase()) {
-      case 'car': return VehicleType.VEHICLE_TYPE_CAR;
-      case 'truck': return VehicleType.VEHICLE_TYPE_TRUCK;
-      case 'motorcycle': return VehicleType.VEHICLE_TYPE_MOTORCYCLE;
-      case 'bus': return VehicleType.VEHICLE_TYPE_BUS;
-      default: return VehicleType.VEHICLE_TYPE_UNSPECIFIED;
-    }
-  }
+  // UNVERIFIED — see the note above §3.4's code block. `result`'s real type and
+  // field names come from ultralytics_yolo's YOLOResult/Detection model, not
+  // confirmed at spec time. Confirm before implementing.
+  _RawDetection _toRawDetection(dynamic result) => throw UnimplementedError(
+      'Map result.<confidence/label/box fields> to _RawDetection — '
+      'verify exact field names against ultralytics_yolo package source first');
+}
+
+class _RawDetection {
+  final String label;
+  final double confidence, x, y, width, height;
+  _RawDetection(this.label, this.confidence, this.x, this.y, this.width, this.height);
 }
 ```
-
-Throttle how often this runs against the camera stream (e.g. every 4th–8th frame, or
-on a fixed timer like every 500ms) — running full inference on every frame at native
-camera FPS will overheat the device and drain the battery quickly for no benefit, since
-the backend doesn't need frame-rate-precision timestamps.
 
 ### 3.5 `TelemetryClient` — building and sending the envelope
 
@@ -352,12 +437,25 @@ session applies here.
   as any `producerId` they choose. Fine for local dev/testing; before any real
   deployment, this needs per-device credentials issued server-side — flagged, not
   built, in this session's backend work.
-- **No trained vehicle-detection model included** — see §2. The boilerplate's
-  `InferenceService` seam is ready for one; sourcing/training it is separate work.
+- **`_toRawDetection` (§3.4) is an unimplemented seam, not working code.** The
+  `ultralytics_yolo` result object's actual field names (confidence/label/box) were
+  not verified against package source at spec time — deliberately, rather than
+  guessing and presenting a guess as fact. Confirm against `example/lib/main.dart` or
+  the `YOLOResult`/`Detection` model in the package before implementing.
+- **The COCO class-label map (§3.4) assumes stock, untuned YOLOv8n weights.** If you
+  fine-tuned on a custom dataset/class set, `_classMap` needs to match your training
+  config's class labels, not COCO's.
 - **Rate limiting is per-IP, not per-device.** Multiple phones behind the same NAT/WiFi
-  will share the Ingestion Proxy's 100 req/min budget. Throttle detection frequency
-  client-side (§3.4) accordingly if deploying more than a couple of devices on one
-  network.
+  will share the Ingestion Proxy's 100 req/min budget. Unlikely to matter for a
+  manual-capture app (inference only runs per tap, not continuously), but worth
+  knowing if you deploy several devices on one network and someone starts capturing
+  in a tight loop.
+- **This boilerplate is manual-capture only.** If a future version adds
+  automated/continuous monitoring (inference running against a live camera stream
+  instead of on tap), that reintroduces the "same vehicle detected across many
+  frames" problem this design currently avoids by construction — an object-tracking
+  layer (e.g. IoU-based, matching detections across frames and emitting one event per
+  completed track) would become necessary again at that point. Out of scope here.
 - **`eventType` and `schemaVersion` are load-bearing strings/numbers, not
   cosmetic.** If a future server-side schema version bump happens, this app's
   `schemaVersion` and the registered Schema Registry entry must be updated together —

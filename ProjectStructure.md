@@ -17,7 +17,7 @@ A .NET 9 event-driven platform for ingesting, processing, and visualizing vehicl
                                    ▼
 ┌─────────────────────────────────────────────────────────────────┐
 │                    Traffic.Ingestion.Proxy                       │
-│  ASP.NET Core API (:5000, not host-exposed — internal only)     │
+│  ASP.NET Core API (:5000, host-exposed — external producers OK) │
 │  • Rate limiting (100 req/min per IP)                           │
 │  • CORS (AllowDashboard)                                        │
 │  • Swagger UI                                                   │
@@ -157,7 +157,7 @@ correctly tagged and visible on the Dashboard.
 
 ### 3. Traffic.Ingestion.Proxy (ASP.NET Core API)
 
-**API gateway** for all inbound telemetry. Validates, rate-limits, and persists via transactional outbox. **Not exposed to the host** — only reachable inside the Compose network (`ingestor:5000`) or from the Dashboard's CORS-allowed origins.
+**API gateway** for all inbound telemetry. Validates, rate-limits, and persists via transactional outbox. **Host-exposed on port 5000** — reachable both inside the Compose network (`ingestor:5000`) and from external producers on the host's network (e.g. a phone on the same LAN, see `Spec_sheet.md`), not just from the Dashboard's CORS-allowed origins.
 
 | Feature | Detail |
 |---------|--------|
@@ -170,7 +170,7 @@ correctly tagged and visible on the Dashboard.
 | **Deferral** | Schema Registry unreachable → 15s cooldown, `deferred_at`/`defer_count` updated per poll. Incompatible schema → 5 min cooldown, logged once on first occurrence |
 | **Schema validation** | Before publishing to RabbitMQ, checks `SchemaVersion` vs. Schema Registry; defers incompatible/unreachable messages |
 | **Tracing** | OpenTelemetry with `AspNetCoreInstrumentation` + `ConsoleExporter` |
-| **Port** | `5000` (container-internal only) |
+| **Port** | `5000` (host-exposed: `0.0.0.0:5000->5000`) |
 
 **Endpoints:**
 - `POST /api/v1/telemetry` — Submit an `EventEnvelope` (requires API key)
@@ -412,13 +412,23 @@ Eight services defined in `docker-compose.yml`:
 | `migrate` (DbUp) | — | db (healthy) | — (one-shot, `service_completed_successfully`) |
 | `simulator` | — (not exposed) | ingestor, rabbitmq | none (non-HTTP worker) |
 | `schema-registry` | — (not exposed) | db, migrate (completed) | `curl :5092/health` |
-| `ingestor` | — (not exposed) | rabbitmq, schema-registry, migrate (completed) | `curl :5000/health` |
+| `ingestor` | **5000** | rabbitmq, schema-registry, migrate (completed) | `curl :5000/health` |
 | `analytics-engine` | — (not exposed) | db, rabbitmq, schema-registry, migrate (completed) | `curl :5091/health` |
 | `dashboard` | **8080** | analytics-engine, db, migrate (completed) | `curl :8080/health` |
 
-Only `db`, `rabbitmq` (management UI), and `dashboard` are reachable from the host.
-Everything else is internal-network-only by design — reach them via
-`docker compose exec <service> curl ...` if you need to hit them directly for testing.
+`db`, `rabbitmq` (management UI), `dashboard`, and `ingestor` are reachable from the
+host — `ingestor`'s port was opened specifically so external producers (e.g. a phone
+app talking real telemetry, not just the in-network Simulator) can reach
+`POST /api/v1/telemetry` directly. `schema-registry` and `analytics-engine` remain
+internal-only by design — reach them via `docker compose exec <service> curl ...` if
+you need to hit them directly for testing.
+
+**`simulator` is opt-in via a Compose profile** (`profiles: ["simulator"]`) — a plain
+`docker compose up` brings up everything *except* the simulator, so real producers
+(e.g. the Flutter mobile client, see `Spec_sheet.md`) aren't mixed with synthetic
+test traffic. Add it back explicitly with
+`docker compose --profile simulator up --build -d` when you want synthetic load
+again. No other service depends on it, so nothing else is affected either way.
 
 `pgdata` is a named volume — `docker compose down` preserves it; use
 `docker compose down -v` to wipe the database back to empty and let migrations
@@ -517,7 +527,8 @@ TrafficAnalyticsSystem/
 ├── Dockerfile.test                   # CI test runner image
 ├── ProjectStructure.md               # This file
 ├── Spec_sheet.md                     # Flutter mobile client build spec
-├── docker-compose.yml                # Full stack (dashboard now host-exposed on 8080)
+├── docker-compose.yml                # Full stack (dashboard :8080, ingestor :5000 host-exposed;
+│                                      #   simulator is opt-in via `--profile simulator`)
 ├── docker-compose.test.yml           # CI integration test
 ├── db/
 │   └── migrations/

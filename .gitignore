@@ -6,6 +6,9 @@
 # dotenv files
 .env
 
+# Claude Code local settings (machine/user-specific, not shared project config)
+.claude/settings.local.json
+
 # User-specific files
 *.rsuser
 *.suo
