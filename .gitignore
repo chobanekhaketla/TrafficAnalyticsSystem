@@ -9,6 +9,12 @@
 # Claude Code local settings (machine/user-specific, not shared project config)
 .claude/settings.local.json
 
+# Directory junction to the Flutter mobile client (lives outside this repo)
+/flutter_app/
+
+# Session handoff notes (machine/session-specific, not shared project docs)
+/handoff.md
+
 # User-specific files
 *.rsuser
 *.suo

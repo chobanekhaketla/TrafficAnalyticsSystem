@@ -220,8 +220,8 @@ public class ProxyPrimaryPathTests : IntegrationTestBase
             var json = JsonSerializer.Deserialize<JsonElement>(body);
             Assert.True(json.TryGetProperty("error", out var error) && error.GetString() == "Rate limit exceeded.",
                 "429 should contain error message");
-            Assert.False(json.TryGetProperty("accepted", out _),
-                "Unauthenticated 429 should not contain accepted field");
+            Assert.True(json.TryGetProperty("accepted", out var accepted) && !accepted.GetBoolean(),
+                "Unauthenticated 429 should contain accepted: false");
         }
 
         factory.Dispose();

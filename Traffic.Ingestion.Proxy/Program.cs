@@ -14,6 +14,7 @@ using Npgsql;
 using OpenTelemetry.Trace;
 using Traffic.Core.Interfaces;
 using Traffic.Core.Messages;
+using Traffic.Core.Validation;
 using Traffic.Ingestion.Proxy.Configuration;
 using Traffic.Ingestion.Proxy.Services;
 
@@ -113,7 +114,7 @@ builder.Services.AddRateLimiter(options =>
             logger.LogWarning("Rate limit exceeded by unauthenticated caller");
             context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
             await context.HttpContext.Response.WriteAsJsonAsync(
-                new { error = "Rate limit exceeded." }, cancellationToken: ct);
+                new { error = "Rate limit exceeded.", accepted = false }, cancellationToken: ct);
             return;
         }
 
@@ -187,9 +188,15 @@ app.Lifetime.ApplicationStopping.Register(() => logger.LogInformation("Ingestion
 
 app.MapPost("/api/v1/telemetry", [Authorize] async (EventEnvelope envelope, OutboxWriter outbox) =>
 {
-    if (string.IsNullOrWhiteSpace(envelope.IdempotencyKey) || envelope.Payload == null || envelope.Payload.Length == 0)
+    if (string.IsNullOrWhiteSpace(envelope.IdempotencyKey))
     {
         return Results.BadRequest("Missing required envelope fields");
+    }
+
+    var (isValid, error) = EnvelopeValidator.Validate(envelope);
+    if (!isValid)
+    {
+        return Results.BadRequest(error);
     }
 
     logger.LogInformation("Proxy received envelope {EventType} ({EventId}), writing to outbox", envelope.EventType, envelope.EventId);

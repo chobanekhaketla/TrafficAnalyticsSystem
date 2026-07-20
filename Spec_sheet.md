@@ -175,22 +175,36 @@ inference only on a manually-captured frame (§3.4), not a continuous camera str
 `YOLO` is the whole API surface needed — there's no ongoing capture loop for a
 streaming-oriented API to own.
 
-This is the verified, confirmed API surface (checked against the package's GitHub
-release notes and example code, not guessed):
+This is the verified API surface, confirmed against the pinned `0.6.10` package
+source (`lib/yolo.dart`, `lib/models/yolo_result.dart`):
 
 ```dart
 final yolo = YOLO(modelPath: 'assets/yolov8n.tflite', task: YOLOTask.detect);
 await yolo.loadModel();
-final results = await yolo.predict(imageFile); // imageFile: File, from the manual capture
+
+final imageBytes = await capturedImage.readAsBytes(); // capturedImage: File
+final rawResult = await yolo.predict(imageBytes); // Future<Map<String, dynamic>>, NOT a List
+
+final detections = (rawResult['detections'] as List)
+    .map((d) => YOLOResult.fromMap(d as Map))
+    .toList();
 ```
 
 `predict()` will auto-call `loadModel()` if it hasn't run yet, but explicit loading
-first remains the documented pattern. **What's not yet verified**: the exact field
-names on each object in `results` (confidence/box/class-label — is it `.confidence`,
-`.boundingBox`, `.className`, something else?). Confirm this against
-`example/lib/main.dart` or the `YOLOResult`/`Detection` model in the package source
-before writing the parsing code in §3.4 — don't guess field names and treat them as
-fact.
+first remains the documented pattern. Two things worth calling out because they're
+easy to get wrong by guessing from the constructor alone:
+
+- **`predict()` takes `Uint8List` bytes, not a `File`.** Convert with
+  `File.readAsBytes()` first.
+- **`predict()` returns a `Map<String, dynamic>`, not a list of results directly.**
+  The actual detections live under the `'detections'` key as a `List` of raw maps,
+  each of which decodes via `YOLOResult.fromMap()` into a typed `YOLOResult`.
+
+`YOLOResult`'s real fields (from `lib/models/yolo_result.dart`): `className` (String,
+e.g. `"car"`), `confidence` (double), `boundingBox` (a `dart:ui Rect` in pixel
+coordinates — use `.left`, `.top`, `.width`, `.height`), plus a `normalizedBox` Rect
+(0.0–1.0 range) and task-specific fields (`mask`, `keypoints`, `angle`, etc.) not
+relevant to plain object detection.
 
 ### 2.2 Class mapping: model output → `VehicleType`
 
@@ -293,13 +307,11 @@ This runs once per manual capture (§3.3's camera preview screen calls this afte
 user taps the shutter button), not on a continuous stream — so there's no throttling
 or frame-skipping logic needed here at all.
 
-Everything below is real, working code **except** `_toRawDetection`, which is the one
-genuinely unverified piece: `predict()`'s call signature is confirmed (§2.1), but the
-field names on each object it returns (confidence/label/box) are not. That
-uncertainty is deliberately isolated to one small function instead of scattered
-through fabricated field-access calls throughout — confirm the real field names
-against `example/lib/main.dart` or the `YOLOResult`/`Detection` model in the
-`ultralytics_yolo` package source before filling it in.
+Everything below is real, working code. `predict()`'s call signature and the
+`YOLOResult` field names are both confirmed against the pinned `0.6.10`
+`ultralytics_yolo` package source (`lib/yolo.dart`, `lib/models/yolo_result.dart`) —
+see §2.1 for the two corrections that came out of that check (bytes, not `File`; a
+`Map` wrapper, not a bare list).
 
 ```dart
 class InferenceService {
@@ -325,39 +337,30 @@ class InferenceService {
     File capturedImage, {
     required String cameraId,
   }) async {
-    final results = await _yolo.predict(capturedImage); // verified call, see §2.1
+    final imageBytes = await capturedImage.readAsBytes();
+    final rawResult = await _yolo.predict(imageBytes); // Map<String, dynamic>, see §2.1
+    final detections = (rawResult['detections'] as List? ?? const [])
+        .map((d) => YOLOResult.fromMap(d as Map))
+        .toList();
     final now = Timestamp.fromDateTime(DateTime.now().toUtc());
 
-    return results
-        .map(_toRawDetection) // the one unverified seam, see note above
-        .where((d) => d.confidence >= confThreshold && _classMap.containsKey(d.label))
-        .map((d) => VehicleDetection()
+    return detections
+        .where((r) =>
+            r.confidence >= confThreshold && _classMap.containsKey(r.className))
+        .map((r) => VehicleDetection()
           ..eventId = const Uuid().v4()
           ..cameraId = cameraId
           ..timestamp = now
-          ..vehicleType = _classMap[d.label]!
-          ..confidence = d.confidence
+          ..vehicleType = _classMap[r.className]!
+          ..confidence = r.confidence
           ..boundingBox = (BoundingBox()
-            ..x = d.x.round()
-            ..y = d.y.round()
-            ..width = d.width.round()
-            ..height = d.height.round())
+            ..x = r.boundingBox.left.round()
+            ..y = r.boundingBox.top.round()
+            ..width = r.boundingBox.width.round()
+            ..height = r.boundingBox.height.round())
           ..tripwireId = '')
         .toList();
   }
-
-  // UNVERIFIED — see the note above §3.4's code block. `result`'s real type and
-  // field names come from ultralytics_yolo's YOLOResult/Detection model, not
-  // confirmed at spec time. Confirm before implementing.
-  _RawDetection _toRawDetection(dynamic result) => throw UnimplementedError(
-      'Map result.<confidence/label/box fields> to _RawDetection — '
-      'verify exact field names against ultralytics_yolo package source first');
-}
-
-class _RawDetection {
-  final String label;
-  final double confidence, x, y, width, height;
-  _RawDetection(this.label, this.confidence, this.x, this.y, this.width, this.height);
 }
 ```
 
@@ -437,11 +440,14 @@ session applies here.
   as any `producerId` they choose. Fine for local dev/testing; before any real
   deployment, this needs per-device credentials issued server-side — flagged, not
   built, in this session's backend work.
-- **`_toRawDetection` (§3.4) is an unimplemented seam, not working code.** The
-  `ultralytics_yolo` result object's actual field names (confidence/label/box) were
-  not verified against package source at spec time — deliberately, rather than
-  guessing and presenting a guess as fact. Confirm against `example/lib/main.dart` or
-  the `YOLOResult`/`Detection` model in the package before implementing.
+- **§2.1/§3.4's `ultralytics_yolo` integration was re-verified against the pinned
+  `0.6.10` package source** (previously flagged as unverified in this doc). Two
+  corrections came out of that check: `predict()` takes `Uint8List` bytes, not a
+  `File`, and returns a `Map<String, dynamic>` (detections live under the
+  `'detections'` key), not a bare list. `YOLOResult`'s real fields are `className`,
+  `confidence`, and a `boundingBox`/`normalizedBox` pair of `dart:ui Rect`s. If the
+  package is ever upgraded past `0.6.10`, re-check this against the new version's
+  source before assuming it still holds.
 - **The COCO class-label map (§3.4) assumes stock, untuned YOLOv8n weights.** If you
   fine-tuned on a custom dataset/class set, `_classMap` needs to match your training
   config's class labels, not COCO's.

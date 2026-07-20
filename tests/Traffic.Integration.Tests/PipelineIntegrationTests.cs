@@ -191,10 +191,12 @@ public class PipelineIntegrationTests : IntegrationTestBase
             return count > 0;
         }, $"Expected VehicleDetection row for EventId={eventId}",
         // This traverses HTTP -> outbox -> OutboxRelayService's ~2s poll -> RabbitMQ ->
-        // Engine consumer -> DB write. The 15s default is tight under contended CI
-        // runners running this as part of the full 50-test suite; give it more headroom
-        // than a lone/local run needs.
-        timeout: TimeSpan.FromSeconds(30));
+        // Engine consumer -> DB write. Widened from 15s -> 30s -> 90s: CI kept timing
+        // out even at 30s while never failing locally, which points to contended CI
+        // runner speed (running as part of the full 50-test suite) rather than a logic
+        // bug in the pipeline. If it times out again even at 90s, stop widening and add
+        // timing instrumentation around each hop instead of guessing further.
+        timeout: TimeSpan.FromSeconds(90));
 
         proxyFactory.Dispose();
         await StopEngineHostAsync(engineHost);
