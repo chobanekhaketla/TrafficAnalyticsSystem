@@ -42,8 +42,11 @@ services:
       db:
         condition: service_healthy
 
-  # 4. Simulator
+  # 4. Simulator (opt-in — excluded from a plain `docker compose up`; bring it
+  # back with `docker compose --profile simulator up`)
   simulator:
+    profiles:
+      - simulator
     build:
       context: .
       dockerfile: Dockerfile
@@ -93,6 +96,8 @@ services:
       - SchemaRegistry__BaseUrl=http://schema-registry:5092
       - Auth__ApiKey=${AUTH_API_KEY:REDACTED_CREDENTIAL_1}
     command: dotnet Traffic.Ingestion.Proxy.dll
+    ports:
+      - "5000:5000"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
       interval: 10s
