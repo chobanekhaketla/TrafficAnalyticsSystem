@@ -22,7 +22,9 @@ namespace Traffic.Ingestion.Proxy.Services
             var host = Environment.GetEnvironmentVariable("RABBITMQ_HOST") ?? "rabbitmq";
             var portEnv = Environment.GetEnvironmentVariable("RABBITMQ_PORT");
             var port = portEnv != null && int.TryParse(portEnv, out var p) ? p : 5672;
-            _factory = new ConnectionFactory { HostName = host, Port = port };
+            var user = Environment.GetEnvironmentVariable("RABBITMQ_USER") ?? "guest";
+            var pass = Environment.GetEnvironmentVariable("RABBITMQ_PASS") ?? "";
+            _factory = new ConnectionFactory { HostName = host, Port = port, UserName = user, Password = pass };
         }
 
         private async Task EnsureConnectedAsync()

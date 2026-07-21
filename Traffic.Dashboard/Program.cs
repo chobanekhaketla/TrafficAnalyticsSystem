@@ -1,6 +1,10 @@
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -41,7 +45,17 @@ if (string.IsNullOrEmpty(connectionString))
 
 builder.Services.AddSingleton(NpgsqlDataSource.Create(connectionString));
 
-builder.Services.AddControllersWithViews();
+var authOptions = builder.Configuration.GetSection(AuthOptions.SectionName).Get<AuthOptions>();
+if (string.IsNullOrWhiteSpace(authOptions?.DashboardPassword))
+{
+    throw new InvalidOperationException(
+        "Auth:DashboardPassword must be set to a real secret (set DASHBOARD_PASSWORD in .env).");
+}
+
+// Validate antiforgery tokens on every unsafe (POST/PUT/DELETE) request so the
+// login/logout forms' tokens are actually checked.
+builder.Services.AddControllersWithViews(options =>
+    options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute()));
 builder.Services.AddScoped<TelemetryService>();
 
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
@@ -49,7 +63,28 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     {
         options.LoginPath = "/Auth/Login";
         options.AccessDeniedPath = "/Auth/Login";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Lax;
+        // Secure when served over HTTPS (i.e. behind a TLS-terminating proxy);
+        // plain HTTP is for local development only — see Spec_sheet §Deployment.
+        options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
     });
+
+// Brute-force protection: the login POST allows a handful of attempts per
+// client IP per minute; everything else is unlimited.
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("Login", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
+});
 
 builder.Services.AddAuthorization();
 
@@ -68,6 +103,7 @@ if (!app.Environment.IsDevelopment())
 
 app.UseStaticFiles();
 app.UseRouting();
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 

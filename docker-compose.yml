@@ -7,7 +7,10 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     ports:
-      - "5432:5432"
+      # Localhost-only: convenience for host tooling (psql, IDEs). Containers
+      # reach the DB over the compose network; nothing on the LAN should.
+      # Host port 15432 because a native PostgreSQL service occupies 5432.
+      - "127.0.0.1:15432:5432"
     volumes:
       - pgdata:/var/lib/postgresql
     healthcheck:
@@ -19,9 +22,14 @@ services:
   # 2. Message Broker
   rabbitmq:
     image: rabbitmq:3-management
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?RABBITMQ_USER must be set in .env (see .env.example)}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:?RABBITMQ_PASS must be set in .env (see .env.example)}
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      # Localhost-only: AMQP + management UI for host-side debugging.
+      # Host ports 5673/15673 because a native RabbitMQ occupies 5672/15672.
+      - "127.0.0.1:5673:5672"
+      - "127.0.0.1:15673:15672"
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "check_port_connectivity"]
       interval: 5s
@@ -54,7 +62,7 @@ services:
         PROJECT_PATH: Traffic.Simulator/Traffic.Simulator.csproj
     environment:
       - IngestionProxy__BaseUrl=http://ingestor:5000
-      - Auth__ApiKey=${AUTH_API_KEY:REDACTED_CREDENTIAL_1}
+      - Auth__ApiKey=${AUTH_API_KEY:?AUTH_API_KEY must be set in .env (see .env.example)}
     command: dotnet Traffic.Simulator.dll
     depends_on:
       ingestor:
@@ -92,9 +100,11 @@ services:
         PROJECT_PATH: Traffic.Ingestion.Proxy/Traffic.Ingestion.Proxy.csproj
     environment:
       - RabbitMQ__Host=rabbitmq
+      - RABBITMQ_USER=${RABBITMQ_USER:?RABBITMQ_USER must be set in .env (see .env.example)}
+      - RABBITMQ_PASS=${RABBITMQ_PASS:?RABBITMQ_PASS must be set in .env (see .env.example)}
       - Database__ConnectionString=Host=db;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};TrustServerCertificate=True
       - SchemaRegistry__BaseUrl=http://schema-registry:5092
-      - Auth__ApiKey=${AUTH_API_KEY:REDACTED_CREDENTIAL_1}
+      - Auth__ApiKey=${AUTH_API_KEY:?AUTH_API_KEY must be set in .env (see .env.example)}
     command: dotnet Traffic.Ingestion.Proxy.dll
     ports:
       - "5000:5000"
@@ -121,6 +131,8 @@ services:
     environment:
       - Database__ConnectionString=Host=db;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};TrustServerCertificate=True
       - RabbitMQ__Host=rabbitmq
+      - RabbitMQ__Username=${RABBITMQ_USER:?RABBITMQ_USER must be set in .env (see .env.example)}
+      - RabbitMQ__Password=${RABBITMQ_PASS:?RABBITMQ_PASS must be set in .env (see .env.example)}
       - SchemaRegistry__BaseUrl=http://schema-registry:5092
     command: dotnet Traffic.Analytics.Engine.dll
     healthcheck:
@@ -147,7 +159,7 @@ services:
         PROJECT_PATH: Traffic.Dashboard/Traffic.Dashboard.csproj
     environment:
       - Database__ConnectionString=Host=db;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};TrustServerCertificate=True
-      - Auth__DashboardPassword=${DASHBOARD_PASSWORD:REDACTED_CREDENTIAL_0}
+      - Auth__DashboardPassword=${DASHBOARD_PASSWORD:?DASHBOARD_PASSWORD must be set in .env (see .env.example)}
     command: dotnet Traffic.Dashboard.dll
     ports:
       - "8080:8080"

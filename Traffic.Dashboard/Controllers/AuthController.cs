@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 using Traffic.Dashboard.Configuration;
 
@@ -24,6 +25,7 @@ public class AuthController : Controller
     }
 
     [HttpPost]
+    [EnableRateLimiting("Login")]
     public async Task<IActionResult> Login(string password, string? returnUrl)
     {
         if (password != _dashboardPassword)
