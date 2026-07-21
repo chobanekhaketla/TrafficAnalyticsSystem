@@ -5,6 +5,7 @@
 // Verifies: TelemetryService returns expected shape from seeded DB
 using System.Net;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -55,9 +56,22 @@ public class DashboardAuthTests
                 new Dictionary<string, string?>
                 {
                     ["Database:ConnectionString"] = _connectionString,
+                    ["Auth:DashboardPassword"] = "dashboard",
                 }));
             return base.CreateHost(builder);
         }
+    }
+
+    // POSTs require a valid antiforgery token now that AutoValidateAntiforgeryToken
+    // is on. The login page emits one; the client's cookie container carries the
+    // matching antiforgery cookie.
+    private static async Task<string> GetAntiforgeryTokenAsync(HttpClient client)
+    {
+        var page = await client.GetAsync("/Auth/Login");
+        var html = await page.Content.ReadAsStringAsync();
+        var match = Regex.Match(html, "__RequestVerificationToken[^>]*value=\"([^\"]+)\"");
+        Assert.True(match.Success, "Login page should contain an antiforgery token");
+        return match.Groups[1].Value;
     }
 
     [Fact]
@@ -65,10 +79,12 @@ public class DashboardAuthTests
     {
         await using var factory = new DashboardTestFactory(_fixture.ConnectionString);
         var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var token = await GetAntiforgeryTokenAsync(client);
 
         var content = new FormUrlEncodedContent(new[]
         {
-            new KeyValuePair<string, string>("password", "dashboard")
+            new KeyValuePair<string, string>("password", "dashboard"),
+            new KeyValuePair<string, string>("__RequestVerificationToken", token)
         });
 
         var response = await client.PostAsync("/Auth/Login", content);
@@ -84,10 +100,12 @@ public class DashboardAuthTests
     {
         await using var factory = new DashboardTestFactory(_fixture.ConnectionString);
         var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var token = await GetAntiforgeryTokenAsync(client);
 
         var content = new FormUrlEncodedContent(new[]
         {
-            new KeyValuePair<string, string>("password", "wrong-password")
+            new KeyValuePair<string, string>("password", "wrong-password"),
+            new KeyValuePair<string, string>("__RequestVerificationToken", token)
         });
 
         var response = await client.PostAsync("/Auth/Login", content);
@@ -108,14 +126,21 @@ public class DashboardAuthTests
     {
         await using var factory = new DashboardTestFactory(_fixture.ConnectionString);
         var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var token = await GetAntiforgeryTokenAsync(client);
 
         var loginContent = new FormUrlEncodedContent(new[]
         {
-            new KeyValuePair<string, string>("password", "dashboard")
+            new KeyValuePair<string, string>("password", "dashboard"),
+            new KeyValuePair<string, string>("__RequestVerificationToken", token)
         });
         await client.PostAsync("/Auth/Login", loginContent);
 
-        var response = await client.PostAsync("/Auth/Logout", null);
+        var logoutToken = await GetAntiforgeryTokenAsync(client);
+        var logoutContent = new FormUrlEncodedContent(new[]
+        {
+            new KeyValuePair<string, string>("__RequestVerificationToken", logoutToken)
+        });
+        var response = await client.PostAsync("/Auth/Logout", logoutContent);
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
 
         var cookies = response.Headers.GetValues("Set-Cookie").ToList();
@@ -128,11 +153,13 @@ public class DashboardAuthTests
     {
         await using var factory = new DashboardTestFactory(_fixture.ConnectionString);
         var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var token = await GetAntiforgeryTokenAsync(client);
 
         var content = new FormUrlEncodedContent(new[]
         {
             new KeyValuePair<string, string>("password", "dashboard"),
-            new KeyValuePair<string, string>("returnUrl", "https://evil.com")
+            new KeyValuePair<string, string>("returnUrl", "https://evil.com"),
+            new KeyValuePair<string, string>("__RequestVerificationToken", token)
         });
 
         var response = await client.PostAsync("/Auth/Login", content);

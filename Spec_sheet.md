@@ -36,7 +36,7 @@ technical problem. Get this section right and the app will work the first time.
 POST /api/v1/telemetry
 Host: <ingestor-base-url>   (see "Reaching the Backend" below — not exposed by default)
 Content-Type: application/json
-X-Api-Key: <shared secret>   (docker-compose: Auth__ApiKey, default "dev-api-key-change-me")
+X-Api-Key: <shared secret>   (docker-compose: Auth__ApiKey, from AUTH_API_KEY in .env — required, no default)
 ```
 
 Response codes:
@@ -132,17 +132,19 @@ to the dead-letter queue, no retry): `camera_id`, `event_id`. Keep both non-empt
 
 ### 1.5 Reaching the backend
 
-By default in `docker-compose.yml`, `ingestor` (the service this app talks to) is
-**not exposed to the host** — only `dashboard` (`:8080`), `db` (`:5432`), and
-`rabbitmq` (`:5672`/`:15672`) are. To let a phone on the same network reach it:
+In `docker-compose.yml`, `ingestor` (`:5000`) and `dashboard` (`:8080`) are exposed
+to the network; `db` (localhost-only `:15432`) and `rabbitmq` (localhost-only
+`:5673` AMQP / `:15673` management) are reachable only from the host machine.
 
-- **Local testing (same LAN)**: add a `ports: ["5000:5000"]` mapping to the `ingestor`
-  service in `docker-compose.yml`, then point the app at
-  `http://<host-machine-LAN-IP>:5000`.
+- **Local testing (same LAN)**: point the app at `http://<host-machine-LAN-IP>:5000`.
 - **Real deployment**: put a reverse proxy (nginx, Caddy, a cloud load balancer) in
-  front of `ingestor` with TLS, and point the app at that public HTTPS URL instead.
-  Never ship a phone app pointed at a bare HTTP endpoint with a hardcoded shared API
-  key for production use — see §6, "Known Limitations."
+  front of `ingestor` and `dashboard` with TLS, and point clients at that public
+  HTTPS URL instead. **Everything in the compose stack speaks plain HTTP** — the
+  API key, dashboard password, and auth cookie all travel unencrypted, so TLS
+  termination is a hard requirement before exposing any port beyond a trusted
+  network. The dashboard's auth cookie is marked Secure automatically when served
+  over HTTPS. Never ship a phone app pointed at a bare HTTP endpoint with a
+  hardcoded shared API key for production use — see §6, "Known Limitations."
 
 ---
 
@@ -415,7 +417,7 @@ different values:
 | Setting | Example | Notes |
 |---------|---------|-------|
 | Base URL | `http://192.168.1.50:5000` | See §1.5 — `ingestor` isn't exposed by default |
-| API key | `dev-api-key-change-me` | Matches `Auth__ApiKey` on the server; change both together |
+| API key | `<value of AUTH_API_KEY in .env>` | Matches `Auth__ApiKey` on the server; change both together |
 | Producer ID | `flutter-mobile-<uuid>` | Generate once on first launch, persist forever |
 | Camera ID | `PHONE-FRONT-DOOR` | Set per physical deployment |
 

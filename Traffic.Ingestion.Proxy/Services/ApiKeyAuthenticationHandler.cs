@@ -20,6 +20,12 @@ public class ApiKeyAuthenticationHandler : AuthenticationHandler<ApiKeyAuthentic
 
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
+        // An unconfigured key must never authenticate anyone.
+        if (string.IsNullOrEmpty(Options.ApiKey))
+        {
+            return Task.FromResult(AuthenticateResult.Fail("API key authentication is not configured"));
+        }
+
         if (!Request.Headers.TryGetValue(ApiKeyHeaderName, out var apiKeyValues))
         {
             return Task.FromResult(AuthenticateResult.NoResult());
@@ -47,5 +53,5 @@ public class ApiKeyAuthenticationHandler : AuthenticationHandler<ApiKeyAuthentic
 
 public class ApiKeyAuthenticationOptions : AuthenticationSchemeOptions
 {
-    public string ApiKey { get; set; } = Environment.GetEnvironmentVariable("AUTH_API_KEY") ?? "dev-api-key-change-me";
+    public string ApiKey { get; set; } = string.Empty;
 }

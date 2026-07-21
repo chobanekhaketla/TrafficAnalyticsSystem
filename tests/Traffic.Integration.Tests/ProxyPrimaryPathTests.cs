@@ -228,7 +228,7 @@ public class ProxyPrimaryPathTests : IntegrationTestBase
     }
 
     [Fact]
-    public async Task RateLimiterAuthenticatedOverflowInvalidEnvelope_Returns429WithAcceptedNoOutbox()
+    public async Task RateLimiterAuthenticatedOverflowInvalidEnvelope_Returns429NotAcceptedNoOutbox()
     {
         var suffix = Guid.NewGuid().ToString("N");
 
@@ -269,12 +269,14 @@ public class ProxyPrimaryPathTests : IntegrationTestBase
         var rejected = results.Where(r => r.StatusCode == HttpStatusCode.TooManyRequests).ToList();
         Assert.True(rejected.Count > 0, "Expected at least one 429 response");
 
+        // Invalid envelopes are never written to the outbox, and the response
+        // must say so: accepted stays false even for authenticated callers.
         foreach (var rejectedResponse in rejected)
         {
             var body = await rejectedResponse.Content.ReadAsStringAsync();
             var json = JsonSerializer.Deserialize<JsonElement>(body);
-            Assert.True(json.TryGetProperty("accepted", out var accepted) && accepted.GetBoolean(),
-                "Authenticated 429 should contain accepted: true");
+            Assert.True(json.TryGetProperty("accepted", out var accepted) && !accepted.GetBoolean(),
+                "429 for an invalid envelope should contain accepted: false");
         }
 
         await using var conn = new NpgsqlConnection(_fixture.PostgresConnectionString);

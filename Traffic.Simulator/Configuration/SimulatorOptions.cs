@@ -32,5 +32,5 @@ public class AuthOptions
 {
     public const string SectionName = "Auth";
 
-    public string ApiKey { get; set; } = "dev-api-key-change-me";
+    public string ApiKey { get; set; } = string.Empty;
 }

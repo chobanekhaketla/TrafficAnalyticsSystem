@@ -74,6 +74,11 @@ builder.Services.AddSingleton<OutboxWriter>();
 builder.Services.AddHostedService<OutboxRelayService>();
 
 var authOptions = builder.Configuration.GetSection(AuthOptions.SectionName).Get<AuthOptions>()!;
+if (string.IsNullOrWhiteSpace(authOptions?.ApiKey) || authOptions.ApiKey == "dev-api-key-change-me")
+{
+    throw new InvalidOperationException(
+        "Auth:ApiKey must be set to a real secret (set AUTH_API_KEY in .env; the old dev default is rejected).");
+}
 builder.Services.AddAuthentication(ApiKeyAuthenticationHandler.ApiKeyHeaderName)
     .AddScheme<ApiKeyAuthenticationOptions, ApiKeyAuthenticationHandler>(
         ApiKeyAuthenticationHandler.ApiKeyHeaderName, options => options.ApiKey = authOptions.ApiKey);
@@ -89,17 +94,21 @@ builder.Services.AddCors(options =>
               .AllowAnyMethod());
 });
 
-// Rate limiting — fixed window per client IP, 100 requests per minute
+// Rate limiting — fixed window per client IP, 100 requests per minute.
+// Partitioned so one noisy client cannot starve other producers.
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.AddFixedWindowLimiter("Telemetry", config =>
-    {
-        config.PermitLimit = 100;
-        config.Window = TimeSpan.FromMinutes(1);
-        config.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-        config.QueueLimit = 5;
-    });
+    options.AddPolicy("Telemetry", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 100,
+                Window = TimeSpan.FromMinutes(1),
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                QueueLimit = 5
+            }));
 
     options.OnRejected = async (context, ct) =>
     {
@@ -120,6 +129,7 @@ builder.Services.AddRateLimiter(options =>
 
         // Authenticated request overflow — write to outbox so data is never lost,
         // even under load. The caller still gets a 429 so they know to back off.
+        var wroteToOutbox = false;
         try
         {
             context.HttpContext.Request.EnableBuffering();
@@ -130,11 +140,15 @@ builder.Services.AddRateLimiter(options =>
             var envelope = System.Text.Json.JsonSerializer.Deserialize<EventEnvelope>(body,
                 new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
 
+            // The overflow path must enforce the same envelope rules as the
+            // normal endpoint — otherwise exceeding the rate limit becomes a
+            // way to smuggle unvalidated data into the outbox.
             if (envelope != null && !string.IsNullOrWhiteSpace(envelope.IdempotencyKey)
-                && envelope.Payload is { Length: > 0 })
+                && EnvelopeValidator.Validate(envelope).IsValid)
             {
                 var outbox = context.HttpContext.RequestServices.GetRequiredService<OutboxWriter>();
                 await outbox.WriteAsync(envelope);
+                wroteToOutbox = true;
                 logger.LogWarning("Rate-limited but accepted into outbox: {EventType} ({EventId})",
                     envelope.EventType, envelope.EventId);
             }
@@ -147,7 +161,9 @@ builder.Services.AddRateLimiter(options =>
         context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
         context.HttpContext.Response.ContentType = "application/json";
         await context.HttpContext.Response.WriteAsJsonAsync(
-            new { error = "Rate limit exceeded. Request accepted with delay.", accepted = true },
+            wroteToOutbox
+                ? new { error = "Rate limit exceeded. Request accepted with delay.", accepted = true }
+                : new { error = "Rate limit exceeded.", accepted = false },
             cancellationToken: ct);
     };
 });
