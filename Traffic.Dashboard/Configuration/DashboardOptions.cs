@@ -16,5 +16,5 @@ public class AuthOptions
 {
     public const string SectionName = "Auth";
 
-    public string DashboardPassword { get; set; } = "dashboard";
+    public string DashboardPassword { get; set; } = string.Empty;
 }

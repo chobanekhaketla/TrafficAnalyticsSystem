@@ -32,5 +32,5 @@ public class AuthOptions
 {
     public const string SectionName = "Auth";
 
-    public string ApiKey { get; set; } = "REDACTED_CREDENTIAL_6";
+    public string ApiKey { get; set; } = string.Empty;
 }
