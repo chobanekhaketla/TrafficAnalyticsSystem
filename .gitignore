@@ -494,3 +494,9 @@ $RECYCLE.BIN/
 
 /ProjectStructure.md
 /Spec_sheet.md
+
+/CI_FAILURE_HANDOFF_REPORT.md
+/tests/IntegrationFixtureHandoff.md
+/AGENTS.md
+/CLAUDE.md
+/.claude/
