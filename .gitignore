@@ -491,3 +491,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+/ProjectStructure.md
+/Spec_sheet.md
